@@ -1,3 +1,5 @@
+[![Docker Image](https://github.com/ZsBT/SwarmWUI/actions/workflows/docker-build-push.yml/badge.svg)](https://github.com/ZsBT/SwarmWUI/actions/workflows/docker-build-push.yml)
+
 # Docker Swarm UI: Project Guide
 
 ## Project Overview
