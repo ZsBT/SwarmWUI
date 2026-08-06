@@ -19,10 +19,13 @@
 
 #### Service modal
 - lists ALL services (if not coming from the Stack Modal), with replicas (e.g. 0/1)
+- show the nodes where containers are running
 - if actual replica number is less than required number, make the line red. else green
 - show the name and docker image
 - upon click, task modal shows up for the service
 - feature to scale the service (change desired number of replicas)
+- feature to force update the service
+- feature to rollback the service
 
 ### Task modal
 - shows the tasks for that service, sorted by timestamp desc by default

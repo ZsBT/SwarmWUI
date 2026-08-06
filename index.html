@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SwarmWUI</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
     <style>
@@ -95,7 +96,7 @@
         <h3>Services</h3>
         <input type="text" v-model="serviceSearch" placeholder="Search services (regex)..." class="form-control mb-3">
         <table class="table table-bordered">
-            <thead><tr><th>Service Name</th><th>Image</th><th>Replicas</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Service Name</th><th>Image</th><th>Replicas</th><th>Nodes</th><th>Actions</th></tr></thead>
             <tbody>
                 <tr v-for="s in filteredServices" :class="s.replicas.running === s.replicas.desired ? 'green-row' : 'red-row'">
                     <td>{{ s.name }}</td>
@@ -104,9 +105,12 @@
                         <input type="number" class="form-control form-control-sm d-inline-block w-50" :value="s.replicas.desired" @change="scaleService(s.name, $event.target.value)">
                         / {{ s.replicas.running }}
                     </td>
+                    <td>{{ s.nodes.join(', ') }}</td>
                     <td>
-                        <button class="btn btn-sm btn-primary" @click="openTasks(s.name)">Tasks</button>
-                        <button class="btn btn-sm btn-danger" @click="deleteService(s.name)">Delete</button>
+                        <button class="btn btn-sm btn-primary" title="Tasks" @click="openTasks(s.name)"><i class="bi bi-list-task"></i></button>
+                        <button class="btn btn-sm btn-info" title="Rollback" @click="rollbackService(s.name)"><i class="bi bi-arrow-counterclockwise"></i></button>
+                        <button class="btn btn-sm btn-warning" title="Force Update" @click="forceUpdateService(s.name)"><i class="bi bi-arrow-repeat"></i></button>
+                        <button class="btn btn-sm btn-danger" title="Delete" @click="deleteService(s.name)"><i class="bi bi-trash"></i></button>
                     </td>
                 </tr>
             </tbody>
@@ -240,6 +244,16 @@
             },
             scaleService(name, num) {
                 axios.post(`/service/${name}/scale/${num}`).then(() => this.fetchData());
+            },
+            forceUpdateService(name) {
+                if(confirm('Force update service ' + name + '?')) {
+                    axios.post(`/service/${name}/update`, {}).then(() => this.fetchData());
+                }
+            },
+            rollbackService(name) {
+                if(confirm('Rollback service ' + name + '?')) {
+                    axios.post(`/service/${name}/rollback`, {}).then(() => this.fetchData());
+                }
             },
             deleteService(name) {
                 if(confirm('Delete service ' + name + '?')) {

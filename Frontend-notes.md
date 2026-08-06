@@ -6,3 +6,4 @@
 - **Auto-Refresh**: Implement a global interval or per-modal interval to refresh data.
 - **UX**: Ensure all buttons have tooltips and loading states are indicated during backend requests.
 - **Bug Fixes**: Added `Content-Type: text/plain` header to stack deployment request to fix empty file issue.
+- **Features**: Added "Force Update" button to service table to trigger a `POST /service/{name}/update` without an image body.

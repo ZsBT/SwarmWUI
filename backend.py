@@ -31,13 +31,28 @@ class ServiceClass:
                     desired = mode['Replicated'].get('Replicas', 0)
                 else:
                     desired = 1 # Simplified for Global
-                
-                running = len([t for t in svc.tasks() if t['Status']['State'] == 'running'])
-                
+
+                tasks = svc.tasks()
+                running_tasks = [t for t in tasks if t['Status']['State'] == 'running']
+                running = len(running_tasks)
+
+                # Get node hostnames for running tasks
+                node_hostnames = []
+                for t in running_tasks:
+                    try:
+                        node_id = t['NodeID']
+                        node = client.nodes.get(node_id)
+                        hostname = node.attrs['Description']['Hostname']
+                        if hostname not in node_hostnames:
+                            node_hostnames.append(hostname)
+                    except Exception as e:
+                        logger.error(f"Error getting node for task {t['ID']}: {e}")
+
                 result.append({
                     "name": svc.name,
-                    "image": svc.attrs.get('Spec', {}).get('TaskTemplate', {}).get('ContainerSpec', {}).get('Image', ''),
-                    "replicas": {"desired": desired, "running": running}
+                    "image": svc.attrs.get('Spec', {}).get('TaskTemplate', {}).get('ContainerSpec', {}).get('Image', '').split("@")[0] ,
+                    "replicas": {"desired": desired, "running": running},
+                    "nodes": node_hostnames
                 })
             return result
         except Exception as e:
@@ -109,12 +124,50 @@ class ServiceClass:
             return False
 
     @staticmethod
+    def _get_image_digest(image):
+        """Helper to get remote image digest."""
+        try:
+            # Using 'docker buildx imagetools' or similar might be more robust
+            # but 'docker manifest inspect' is generally available.
+            result = subprocess.run(
+                ["/usr/bin/docker", "manifest", "inspect", image],
+                capture_output=True, text=True, check=True
+            )
+            # This is a simplification; handling multi-arch manifests might be complex
+            # For now, let's assume simple tag-based digest
+            # We need to parse the JSON output to get the digest.
+            # Alternatively, docker pull and inspect locally might be safer
+            # but requires network access.
+            
+            # Simplified for now, let's just pull and get local digest
+            subprocess.run(["/usr/bin/docker", "pull", image], check=True)
+            inspect = subprocess.run(
+                ["/usr/bin/docker", "inspect", "--format={{.Id}}", image],
+                capture_output=True, text=True, check=True
+            )
+            return inspect.stdout.strip()
+        except Exception as e:
+            logger.error(f"Error getting image digest for {image}: {e}")
+            return None
+
+    @staticmethod
     def force_pull_update(name_or_id):
         try:
-            # Force pull via CLI since SDK doesn't natively support it easily
-            subprocess.run(["/usr/bin/docker", "service", "update", "--force", name_or_id], check=True)
+            svc = client.services.get(name_or_id)
+            image = svc.attrs.get('Spec', {}).get('TaskTemplate', {}).get('ContainerSpec', {}).get('Image', '').split("@")[0]
+            
+            new_digest = ServiceClass._get_image_digest(image)
+            
+            if not new_digest:
+                logger.error("Could not determine new image digest")
+                return False
+
+            # Update service to use the new digest
+            # Docker handles the rolling update automatically when image reference changes
+            svc.update(image=f"{image}@{new_digest}")
+            
             return True
-        except subprocess.CalledProcessError as e:
+        except Exception as e:
             logger.error(f"Error force pulling update: {e}")
             return False
 

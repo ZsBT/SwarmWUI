@@ -73,7 +73,7 @@ Response: `{"status": "success"}`
 
 ### GET /service
 ```json
-[{"name": "frontend", "image": "nginx:alpine", "replicas": {"desired": 2, "running": 2}}]
+[{"name": "frontend", "image": "nginx:alpine", "replicas": {"desired": 2, "running": 2}, "nodes": ["worker1", "worker2"]}]
 ```
 
 ### GET /service/{name_or_id}
@@ -88,13 +88,14 @@ Response: `{"status": "success"}`
 Response: `{"status": "success"}`
 
 ### POST /service/{name_or_id}/update
-Request body: `{"image": "nginx:latest"}` (image optional)
+Request body: `{"image": "nginx:latest"}` (image optional). If body is empty or image is not provided, this triggers a **Force Update** of the service.
 Response: `{"status": "success"}`
 
 ### POST /service/{name_or_id}/scale/{num}
 Response: `{"status": "success"}`
 
 ### POST /service/{name_or_id}/pull
+Fetches the latest remote image digest, updates the service specification to use this digest (pinning), and triggers a rolling update.
 Response: `{"status": "success"}`
 
 ### GET /node
