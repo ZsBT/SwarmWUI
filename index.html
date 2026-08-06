@@ -55,7 +55,7 @@
         <table class="table table-bordered">
             <thead><tr><th>Hostname</th><th>Status</th><th>Availability</th><th>Actions</th></tr></thead>
             <tbody>
-                <tr v-for="n in nodes">
+                <tr v-for="n in nodes" :class="{'green-row': n.availability === 'active', 'bg-warning': n.availability === 'pause', 'red-row': n.availability === 'drain'}">
                     <td>{{ n.hostname }}</td>
                     <td>{{ n.status }}</td>
                     <td>{{ n.availability }}</td>
