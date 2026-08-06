@@ -52,6 +52,7 @@ class ServiceClass:
                     "name": svc.name,
                     "image": svc.attrs.get('Spec', {}).get('TaskTemplate', {}).get('ContainerSpec', {}).get('Image', '').split("@")[0] ,
                     "replicas": {"desired": desired, "running": running},
+                    "mode": 'Replicated' if 'Replicated' in mode else 'Global',
                     "nodes": node_hostnames
                 })
             return result

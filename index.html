@@ -102,7 +102,8 @@
                     <td>{{ s.name }}</td>
                     <td>{{ s.image }}</td>
                     <td>
-                        <input type="number" class="form-control form-control-sm d-inline-block w-50" :value="s.replicas.desired" @change="scaleService(s.name, $event.target.value)">
+                        <input v-if="s.mode === 'Replicated'" type="number" class="form-control form-control-sm d-inline-block w-50" :value="s.replicas.desired" @change="scaleService(s.name, $event.target.value)">
+                        <span v-else>{{ s.replicas.desired }}</span>
                         / {{ s.replicas.running }}
                     </td>
                     <td>{{ s.nodes.join(', ') }}</td>
