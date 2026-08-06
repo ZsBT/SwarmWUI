@@ -1,0 +1,45 @@
+name: Build docker image
+run-name: ${{ gitea.actor }} is building the docker image
+
+on:
+  push:
+  workflow_dispatch:
+
+env:
+  TIMAGE: ${{ vars.REPO_HOST }}/${{ gitea.repository }}
+
+jobs:
+
+  build-image:
+    name: Build 🐳 image
+    if: startsWith(github.ref, 'refs/heads/')
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Login to repo
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ vars.REPO_HOST }}
+          username: ${{ vars.RUNNER_USER }}
+          password: ${{ secrets.RUNNER_PASS }}
+
+      - name: Build and push 🐳
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ env.TIMAGE }}:latest
+          build-args: |
+            GIT_COMMIT=${{ env.GITHUB_SHA }}
+
+  deploy-image:
+    name: Pull Portainer webhook
+    needs: [ build-image ]
+    steps:
+        - name: Call webhook
+          run: |
+            apt -qq update && apt -y install curl >/dev/null
+            curl -skf -X POST -w 'HTTP %{http_code}' ${{ vars.WEBHOOK }}
