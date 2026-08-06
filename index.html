@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SwarmWUI</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <style>
+        body { padding-top: 20px; transition: background-color 0.3s, color 0.3s; }
+        body.dark-mode { background-color: #212529; color: #f8f9fa; }
+        body.dark-mode .table { color: #f8f9fa; border-color: #495057; }
+        body.dark-mode .table th, body.dark-mode .table td { 
+            border-color: #495057; 
+            background-color: #212529 !important;
+            color: #f8f9fa;
+        }
+        body.dark-mode .table-bordered { border-color: #495057; }
+        /* Modal dark mode */
+        body.dark-mode .modal-content { background-color: #343a40; color: #f8f9fa; border-color: #495057; }
+        
+        .red-row, .red-row td { background-color: #f8d7da !important; color: #842029; }
+        .green-row, .green-row td { background-color: #d4edda !important; color: #0f5132; }
+        body.dark-mode .red-row, body.dark-mode .red-row td { background-color: #842029 !important; color: #f8d7da; }
+        body.dark-mode .green-row, body.dark-mode .green-row td { background-color: #0f5132 !important; color: #d1e7dd; }
+        .clickable-row { cursor: pointer; }
+    </style>
+</head>
+<body>
+
+<div id="app" class="container">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1>SwarmWUI</h1>
+        <div>
+            <button class="btn btn-sm btn-outline-secondary" @click="fetchData">Refresh Now</button>
+            <button class="btn btn-sm" :class="autoRefresh ? 'btn-success' : 'btn-warning'" @click="toggleAutoRefresh">
+                Auto-Refresh: {{ autoRefresh ? 'On' : 'Off' }}
+            </button>
+            <button class="btn btn-secondary btn-sm" @click="toggleTheme">Toggle Theme</button>
+        </div>
+    </div>
+
+    <!-- Nav -->
+    <ul class="nav nav-tabs mb-4">
+        <li class="nav-item"><a class="nav-link" :class="{active: activeTab === 'nodes'}" href="#" @click="activeTab = 'nodes'">Nodes</a></li>
+        <li class="nav-item"><a class="nav-link" :class="{active: activeTab === 'stacks'}" href="#" @click="activeTab = 'stacks'">Stacks</a></li>
+        <li class="nav-item"><a class="nav-link" :class="{active: activeTab === 'services'}" href="#" @click="activeTab = 'services'">Services</a></li>
+    </ul>
+
+    <!-- Nodes Tab -->
+    <div v-if="activeTab === 'nodes'">
+        <h3>Nodes</h3>
+        <table class="table table-bordered">
+            <thead><tr><th>Hostname</th><th>Status</th><th>Availability</th><th>Actions</th></tr></thead>
+            <tbody>
+                <tr v-for="n in nodes">
+                    <td>{{ n.hostname }}</td>
+                    <td>{{ n.status }}</td>
+                    <td>{{ n.availability }}</td>
+                    <td>
+                        <select class="form-select form-select-sm" @change="updateNodeAvailability(n.id, $event.target.value)">
+                            <option value="active" :selected="n.availability === 'active'">Active</option>
+                            <option value="pause" :selected="n.availability === 'pause'">Pause</option>
+                            <option value="drain" :selected="n.availability === 'drain'">Drain</option>
+                        </select>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Stacks Tab -->
+    <div v-if="activeTab === 'stacks'">
+        <h3>Stacks</h3>
+        <table class="table table-bordered">
+            <thead><tr><th>Stack Name</th><th>Services</th><th>Actions</th></tr></thead>
+            <tbody>
+                <tr v-for="s in stacks">
+                    <td class="clickable-row" @click="openStack(s)">{{ s.name }}</td>
+                    <td class="clickable-row" @click="openStack(s)">{{ s.services.length }}</td>
+                    <td><button class="btn btn-sm btn-danger" @click="deleteStack(s.name)">Delete</button></td>
+                </tr>
+            </tbody>
+        </table>
+        <div class="mt-3">
+            <input type="text" v-model="newStackName" placeholder="Stack Name" class="form-control d-inline-block w-25">
+            <input type="file" ref="stackFile" class="form-control d-inline-block w-25">
+            <button class="btn btn-primary" @click="deployStack">Deploy Stack</button>
+        </div>
+    </div>
+
+    <!-- Services Tab -->
+    <div v-if="activeTab === 'services'">
+        <h3>Services</h3>
+        <input type="text" v-model="serviceSearch" placeholder="Search services (regex)..." class="form-control mb-3">
+        <table class="table table-bordered">
+            <thead><tr><th>Service Name</th><th>Image</th><th>Replicas</th><th>Actions</th></tr></thead>
+            <tbody>
+                <tr v-for="s in filteredServices" :class="s.replicas.running === s.replicas.desired ? 'green-row' : 'red-row'">
+                    <td>{{ s.name }}</td>
+                    <td>{{ s.image }}</td>
+                    <td>
+                        <input type="number" class="form-control form-control-sm d-inline-block w-50" :value="s.replicas.desired" @change="scaleService(s.name, $event.target.value)">
+                        / {{ s.replicas.running }}
+                    </td>
+                    <td>
+                        <button class="btn btn-sm btn-primary" @click="openTasks(s.name)">Tasks</button>
+                        <button class="btn btn-sm btn-danger" @click="deleteService(s.name)">Delete</button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Task Modal -->
+    <div class="modal fade" id="taskModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Tasks: {{ selectedServiceName }}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <table class="table">
+                        <thead><tr><th>Node</th><th>Status</th><th>Timestamp</th></tr></thead>
+                        <tbody>
+                            <tr v-for="t in tasks">
+                                <td>{{ t.node }}</td>
+                                <td>{{ t.status }}</td>
+                                <td>{{ new Date(t.timestamp).toLocaleString() }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Stack Modal -->
+    <div class="modal fade" id="stackModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Services in Stack: {{ selectedStackName }}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <ul>
+                        <li v-for="service in selectedStackServices">{{ service }}</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    const { createApp } = Vue;
+    createApp({
+        data() {
+            return {
+                activeTab: 'nodes',
+                darkMode: true,
+                autoRefresh: true,
+                refreshInterval: null,
+                nodes: [],
+                stacks: [],
+                services: [],
+                tasks: [],
+                serviceSearch: '',
+                newStackName: '',
+                selectedServiceName: '',
+                selectedStackName: '',
+                selectedStackServices: []
+            }
+        },
+        computed: {
+            filteredServices() {
+                if (this.serviceSearch.length < 3) return this.services;
+                try {
+                    const regex = new RegExp(this.serviceSearch, 'i');
+                    return this.services.filter(s => regex.test(s.name) || regex.test(s.image));
+                } catch (e) {
+                    return this.services;
+                }
+            }
+        },
+        methods: {
+            toggleTheme() {
+                this.darkMode = !this.darkMode;
+                document.body.classList.toggle('dark-mode', this.darkMode);
+            },
+            toggleAutoRefresh() {
+                this.autoRefresh = !this.autoRefresh;
+                if (this.autoRefresh) {
+                    this.startRefreshInterval();
+                } else {
+                    clearInterval(this.refreshInterval);
+                }
+            },
+            startRefreshInterval() {
+                this.refreshInterval = setInterval(this.fetchData, 60000);
+            },
+            fetchData() {
+                axios.get('/node').then(res => this.nodes = res.data);
+                axios.get('/stack').then(res => this.stacks = res.data);
+                axios.get('/service').then(res => this.services = res.data);
+            },
+            updateNodeAvailability(id, availability) {
+                axios.post(`/node/${id}`, { availability: availability })
+                    .then(() => {
+                        this.fetchData();
+                        alert('Availability updated');
+                    })
+                    .catch(err => {
+                        alert('Failed to update: ' + err.response.data.message);
+                    });
+            },
+            deleteStack(name) {
+                if(confirm('Delete stack ' + name + '?')) {
+                    axios.delete(`/stack/${name}`).then(() => this.fetchData());
+                }
+            },
+            deployStack() {
+                if(!this.newStackName || !this.$refs.stackFile.files.length) return;
+                const file = this.$refs.stackFile.files[0];
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    axios.post(`/stack/${this.newStackName}`, e.target.result, {
+                        headers: { 'Content-Type': 'text/plain' }
+                    }).then(() => {
+                        this.fetchData();
+                        this.newStackName = '';
+                        this.$refs.stackFile.value = '';
+                    });
+                };
+                reader.readAsText(file);
+            },
+            scaleService(name, num) {
+                axios.post(`/service/${name}/scale/${num}`).then(() => this.fetchData());
+            },
+            deleteService(name) {
+                if(confirm('Delete service ' + name + '?')) {
+                    axios.delete(`/service/${name}`).then(() => this.fetchData());
+                }
+            },
+            openStack(s) {
+                this.selectedStackName = s.name;
+                this.selectedStackServices = s.services;
+                const modal = new bootstrap.Modal(document.getElementById('stackModal'));
+                modal.show();
+            },
+            openTasks(name) {
+                this.selectedServiceName = name;
+                axios.get(`/service/${name}`).then(res => {
+                    this.tasks = res.data;
+                    const modal = new bootstrap.Modal(document.getElementById('taskModal'));
+                    modal.show();
+                });
+            }
+        },
+        mounted() {
+            document.body.classList.toggle('dark-mode', this.darkMode);
+            this.fetchData();
+            this.startRefreshInterval();
+        }
+    }).mount('#app');
+</script>
+</body>
+</html>

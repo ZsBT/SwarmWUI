@@ -1,0 +1,40 @@
+## Frontend Architecture
+
+- Vue + Bootstrap. No authentication.
+- Single HTML file + JS + CSS. No build step. All dependencies via CDN.
+
+### Layout
+
+- Light/Dark theme. Toggle button on the top right corner.
+- Menu: node, stack, service. When clicked, the relevant modal shows up.
+- lists (tables) have a header and make it sortable. 
+
+#### Node modal
+- lists the swarm nodes
+- we can change a node availability here.
+
+#### Stack modal
+- a button for opening the Deploy Stack modal
+- stack list. upon a click, the service modal shows up with the services in this stack. 
+
+#### Service modal
+- lists ALL services (if not coming from the Stack Modal), with replicas (e.g. 0/1)
+- if actual replica number is less than required number, make the line red. else green
+- show the name and docker image
+- upon click, task modal shows up for the service
+- feature to scale the service (change desired number of replicas)
+
+### Task modal
+- shows the tasks for that service, sorted by timestamp desc by default
+
+### Refresh lists in the modals
+- Only the active tab is refreshed.
+- Auto-refresh every 1m by default.
+- Auto-refresh can be turned off.
+- Refresh button.
+
+### Tooltips
+
+All action buttons carry a tooltip.
+
+

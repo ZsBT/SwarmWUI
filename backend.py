@@ -1,0 +1,414 @@
+import os
+import logging
+import docker
+import subprocess
+import yaml
+import tempfile
+import threading
+from flask import Flask, jsonify, request
+from flasgger import Swagger
+
+# Set Timezone
+os.environ['TZ'] = os.getenv('TZ', 'UTC')
+
+app = Flask(__name__)
+swagger = Swagger(app)
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+# Assumes /var/run/docker.sock is mounted
+client = docker.from_env()
+
+class ServiceClass:
+    @staticmethod
+    def list_services():
+        try:
+            services = client.services.list()
+            result = []
+            for svc in services:
+                mode = svc.attrs.get('Spec', {}).get('Mode', {})
+                if 'Replicated' in mode:
+                    desired = mode['Replicated'].get('Replicas', 0)
+                else:
+                    desired = 1 # Simplified for Global
+                
+                running = len([t for t in svc.tasks() if t['Status']['State'] == 'running'])
+                
+                result.append({
+                    "name": svc.name,
+                    "image": svc.attrs.get('Spec', {}).get('TaskTemplate', {}).get('ContainerSpec', {}).get('Image', ''),
+                    "replicas": {"desired": desired, "running": running}
+                })
+            return result
+        except Exception as e:
+            logger.error(f"Error listing services: {e}")
+            return []
+
+    @staticmethod
+    def get_service_tasks(name_or_id):
+        try:
+            svc = client.services.get(name_or_id)
+            tasks = svc.tasks()
+            result = []
+            for t in tasks:
+                node = client.nodes.get(t['NodeID'])
+                result.append({
+                    "id": t['ID'],
+                    "node": node.attrs['Description']['Hostname'],
+                    "status": t['Status']['State'],
+                    "timestamp": t['Status']['Timestamp']
+                })
+            return sorted(result, key=lambda x: x['timestamp'], reverse=True)
+        except Exception as e:
+            logger.error(f"Error getting service tasks: {e}")
+            return []
+
+    @staticmethod
+    def delete_service(name_or_id):
+        try:
+            svc = client.services.get(name_or_id)
+            svc.remove()
+            return True
+        except Exception as e:
+            logger.error(f"Error deleting service: {e}")
+            return False
+
+    @staticmethod
+    def rollback_service(name_or_id):
+        try:
+            svc = client.services.get(name_or_id)
+            # Rollback logic via update with rollback config
+            svc.update(rollback='previous')
+            return True
+        except Exception as e:
+            logger.error(f"Error rolling back service: {e}")
+            return False
+
+    @staticmethod
+    def update_service(name_or_id, image=None):
+        try:
+            svc = client.services.get(name_or_id)
+            if image:
+                # Force pull update
+                return ServiceClass.force_pull_update(name_or_id)
+            else:
+                svc.update(force_update=True)
+            return True
+        except Exception as e:
+            logger.error(f"Error updating service: {e}")
+            return False
+
+    @staticmethod
+    def scale_service(name_or_id, num):
+        try:
+            svc = client.services.get(name_or_id)
+            svc.scale(num)
+            return True
+        except Exception as e:
+            logger.error(f"Error scaling service: {e}")
+            return False
+
+    @staticmethod
+    def force_pull_update(name_or_id):
+        try:
+            # Force pull via CLI since SDK doesn't natively support it easily
+            subprocess.run(["/usr/bin/docker", "service", "update", "--force", name_or_id], check=True)
+            return True
+        except subprocess.CalledProcessError as e:
+            logger.error(f"Error force pulling update: {e}")
+            return False
+
+class NodeClass:
+    @staticmethod
+    def list_nodes():
+        try:
+            nodes = client.nodes.list()
+            result = []
+            for node in nodes:
+                result.append({
+                    "id": node.id,
+                    "hostname": node.attrs['Description']['Hostname'],
+                    "status": node.attrs['Status']['State'],
+                    "availability": node.attrs['Spec']['Availability']
+                })
+            return result
+        except Exception as e:
+            logger.error(f"Error listing nodes: {e}")
+            return []
+
+    @staticmethod
+    def update_node(name_or_id, availability):
+        try:
+            node = client.nodes.get(name_or_id)
+            node.update(node_spec={
+                "Role": node.attrs['Spec']['Role'],
+                "Availability": availability
+            })
+            return True
+        except Exception as e:
+            logger.error(f"Error updating node {name_or_id}: {e}")
+            return False
+
+class StackClass:
+    @staticmethod
+    def list_stacks():
+        # Aggregates services by namespace label
+        stacks = {}
+        for svc in client.services.list():
+            namespace = svc.attrs.get('Spec', {}).get('Labels', {}).get('com.docker.stack.namespace', 'default')
+            if namespace not in stacks:
+                stacks[namespace] = []
+            stacks[namespace].append(svc.name)
+        return [{"name": ns, "services": svcs} for ns, svcs in stacks.items()]
+
+    @staticmethod
+    def delete_stack(name):
+        try:
+            # Removes all services in the namespace
+            for svc in client.services.list(filters={'label': f'com.docker.stack.namespace={name}'}):
+                svc.remove()
+            return True
+        except Exception as e:
+            logger.error(f"Error deleting stack {name}: {e}")
+            return False
+
+    @staticmethod
+    def _async_deploy(name, compose_yaml):
+        try:
+            with tempfile.NamedTemporaryFile(mode='w', suffix='.yml', delete=False) as tmp:
+                tmp.write(compose_yaml)
+                tmp_path = tmp.name
+            
+            subprocess.run(["/usr/bin/docker", "stack", "deploy", "--detach=true", "-c", tmp_path, name], check=True)
+            os.remove(tmp_path)
+            logger.info(f"Stack {name} deployed successfully.")
+        except Exception as e:
+            logger.error(f"Error deploying stack {name}: {e}")
+
+    @staticmethod
+    def deploy_stack(name, compose_yaml):
+        # Fire and forget
+        thread = threading.Thread(target=StackClass._async_deploy, args=(name, compose_yaml))
+        thread.start()
+        return True
+
+@app.route('/service', methods=['GET'])
+def get_services():
+    """
+    List all services
+    ---
+    responses:
+      200:
+        description: A list of services
+    """
+    return jsonify(ServiceClass.list_services())
+
+@app.route('/service/<name_or_id>', methods=['GET'])
+def get_service_tasks(name_or_id):
+    """
+    Get tasks for a service
+    ---
+    parameters:
+      - name: name_or_id
+        in: path
+        type: string
+        required: true
+    responses:
+      200:
+        description: A list of tasks
+    """
+    return jsonify(ServiceClass.get_service_tasks(name_or_id))
+
+@app.route('/service/<name_or_id>', methods=['DELETE'])
+def delete_service(name_or_id):
+    """
+    Delete a service
+    ---
+    parameters:
+      - name: name_or_id
+        in: path
+        type: string
+        required: true
+    responses:
+      200:
+        description: Success
+    """
+    if ServiceClass.delete_service(name_or_id):
+        return jsonify({"status": "success"})
+    return jsonify({"status": "error", "message": "Failed to delete"}), 500
+
+@app.route('/service/<name_or_id>/rollback', methods=['POST'])
+def rollback_service(name_or_id):
+    """
+    Rollback a service
+    ---
+    parameters:
+      - name: name_or_id
+        in: path
+        type: string
+        required: true
+    responses:
+      200:
+        description: Success
+    """
+    if ServiceClass.rollback_service(name_or_id):
+        return jsonify({"status": "success"})
+    return jsonify({"status": "error", "message": "Failed to rollback"}), 500
+
+@app.route('/service/<name_or_id>/update', methods=['POST'])
+def update_service(name_or_id):
+    """
+    Update a service
+    ---
+    parameters:
+      - name: name_or_id
+        in: path
+        type: string
+        required: true
+      - name: body
+        in: body
+        schema:
+          type: object
+          properties:
+            image:
+              type: string
+    responses:
+      200:
+        description: Success
+    """
+    image = request.json.get('image')
+    if ServiceClass.update_service(name_or_id, image):
+        return jsonify({"status": "success"})
+    return jsonify({"status": "error", "message": "Failed to update"}), 500
+
+@app.route('/service/<name_or_id>/scale/<int:num>', methods=['POST'])
+def scale_service(name_or_id, num):
+    """
+    Scale a service
+    ---
+    parameters:
+      - name: name_or_id
+        in: path
+        type: string
+        required: true
+      - name: num
+        in: path
+        type: integer
+        required: true
+    responses:
+      200:
+        description: Success
+    """
+    if ServiceClass.scale_service(name_or_id, num):
+        return jsonify({"status": "success"})
+    return jsonify({"status": "error", "message": "Failed to scale"}), 500
+
+@app.route('/service/<name_or_id>/pull', methods=['POST'])
+def force_pull_update(name_or_id):
+    """
+    Force pull update for a service
+    ---
+    parameters:
+      - name: name_or_id
+        in: path
+        type: string
+        required: true
+    responses:
+      200:
+        description: Success
+    """
+    if ServiceClass.force_pull_update(name_or_id):
+        return jsonify({"status": "success"})
+    return jsonify({"status": "error", "message": "Failed to force pull"}), 500
+
+@app.route('/node', methods=['GET'])
+def get_nodes():
+    """
+    List all nodes
+    ---
+    responses:
+      200:
+        description: A list of nodes
+    """
+    return jsonify(NodeClass.list_nodes())
+
+@app.route('/node/<name_or_id>', methods=['POST'])
+def update_node(name_or_id):
+    """
+    Update node availability
+    ---
+    parameters:
+      - name: name_or_id
+        in: path
+        type: string
+        required: true
+      - name: body
+        in: body
+        schema:
+          type: object
+          properties:
+            availability:
+              type: string
+    responses:
+      200:
+        description: Success
+    """
+    availability = request.json.get('availability')
+    if NodeClass.update_node(name_or_id, availability):
+        return jsonify({"status": "success"})
+    return jsonify({"status": "error", "message": "Failed to update node"}), 500
+
+@app.route('/stack', methods=['GET'])
+def list_stacks():
+    """
+    List all stacks
+    ---
+    responses:
+      200:
+        description: A list of stacks
+    """
+    return jsonify(StackClass.list_stacks())
+
+@app.route('/stack/<name>', methods=['DELETE'])
+def delete_stack(name):
+    """
+    Delete a stack
+    ---
+    parameters:
+      - name: name
+        in: path
+        type: string
+        required: true
+    responses:
+      200:
+        description: Success
+    """
+    if StackClass.delete_stack(name):
+        return jsonify({"status": "success"})
+    return jsonify({"status": "error", "message": "Failed to delete stack"}), 500
+
+@app.route('/stack/<name>', methods=['POST'])
+def deploy_stack(name):
+    """
+    Deploy a stack
+    ---
+    parameters:
+      - name: name
+        in: path
+        type: string
+        required: true
+    responses:
+      200:
+        description: Success
+    """
+    compose_yaml = request.data.decode('utf-8')
+    if StackClass.deploy_stack(name, compose_yaml):
+        return jsonify({"status": "success"})
+    return jsonify({"status": "error", "message": "Failed to deploy stack"}), 500
+
+@app.route('/', methods=['GET'])
+def index():
+    return app.send_static_file('index.html')
+
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=5000)
