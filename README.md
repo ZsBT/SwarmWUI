@@ -30,17 +30,17 @@ Update all four MD files after each coding task (except bugfixes) if something r
 
 ## Current status
 
-[X] kick-start: initial draft of requirements in MD files
-[X] high-level design (HLD)
-[X] backend coding
+- [X] kick-start: initial draft of requirements in MD files
+- [X] high-level design (HLD)
+- [X] backend coding
     - [X] services
     - [X] nodes
     - [X] stacks
     - [X] Swagger API documentation
-[X] frontend coding
+- [X] frontend coding
     - [X] Basic Structure & Vue Integration
     - [X] Modals & Functionality
-[X] CI
+- [X] CI
     - [X] Dockerfile
     - [X] Github action workflow (build and push to Github container registry)
 

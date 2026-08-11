@@ -9,6 +9,9 @@
 - Menu: node, stack, service. When clicked, the relevant modal shows up.
 - lists (tables) have a header and make it sortable. 
 
+#### Footer
+- Contains links to Swagger documentation and the project repository.
+
 #### Node modal
 - lists the swarm nodes
 - we can change a node availability here.
