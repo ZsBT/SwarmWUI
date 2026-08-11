@@ -32,7 +32,7 @@ Methods:
 All Docker service operations.
 
 Methods:
-- `list_services()` — `docker service ls` equivalent
+- `list_services()` — `docker service ls` equivalent. Bugfix: for 'Global' services, desired replica count is now calculated based on the number of swarm nodes, rather than being hardcoded to 1.
 - `get_service_tasks(name_or_id)` — `docker service ps` equivalent; resolves NodeID → hostname. includes `timestamp` from `Status.Timestamp`
 - `delete_service(name_or_id)` — `svc.remove()`
 - `rollback_service(name_or_id)` — checks `PreviousSpec` exists, calls `svc.update(rollback_config=...)`

@@ -30,7 +30,7 @@ class ServiceClass:
                 if 'Replicated' in mode:
                     desired = mode['Replicated'].get('Replicas', 0)
                 else:
-                    desired = 1 # Simplified for Global
+                    desired = len(client.nodes.list()) # For Global, desired = number of nodes
 
                 tasks = svc.tasks()
                 running_tasks = [t for t in tasks if t['Status']['State'] == 'running']
