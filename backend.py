@@ -183,7 +183,8 @@ class NodeClass:
                     "id": node.id,
                     "hostname": node.attrs['Description']['Hostname'],
                     "status": node.attrs['Status']['State'],
-                    "availability": node.attrs['Spec']['Availability']
+                    "availability": node.attrs['Spec']['Availability'],
+                    "labels": node.attrs['Spec'].get('Labels', {})
                 })
             return result
         except Exception as e:
@@ -196,11 +197,45 @@ class NodeClass:
             node = client.nodes.get(name_or_id)
             node.update(node_spec={
                 "Role": node.attrs['Spec']['Role'],
-                "Availability": availability
+                "Availability": availability,
+                "Labels": node.attrs['Spec'].get('Labels', {})
             })
             return True
         except Exception as e:
             logger.error(f"Error updating node {name_or_id}: {e}")
+            return False
+
+    @staticmethod
+    def add_label(node_id, key, value):
+        try:
+            node = client.nodes.get(node_id)
+            labels = node.attrs.get('Spec', {}).get('Labels', {}).copy()
+            labels[key] = value
+            node.update(node_spec={
+                "Role": node.attrs['Spec']['Role'],
+                "Availability": node.attrs['Spec']['Availability'],
+                "Labels": labels
+            })
+            return True
+        except Exception as e:
+            logger.error(f"Error adding label to node {node_id}: {e}")
+            return False
+
+    @staticmethod
+    def remove_label(node_id, key):
+        try:
+            node = client.nodes.get(node_id)
+            labels = node.attrs.get('Spec', {}).get('Labels', {}).copy()
+            if key in labels:
+                del labels[key]
+            node.update(node_spec={
+                "Role": node.attrs['Spec']['Role'],
+                "Availability": node.attrs['Spec']['Availability'],
+                "Labels": labels
+            })
+            return True
+        except Exception as e:
+            logger.error(f"Error removing label from node {node_id}: {e}")
             return False
 
 class StackClass:
@@ -411,6 +446,59 @@ def update_node(name_or_id):
     if NodeClass.update_node(name_or_id, availability):
         return jsonify({"status": "success"})
     return jsonify({"status": "error", "message": "Failed to update node"}), 500
+
+@app.route('/node/<node_id>/label', methods=['POST'])
+def add_node_label(node_id):
+    """
+    Add/Update node label
+    ---
+    parameters:
+      - name: node_id
+        in: path
+        type: string
+        required: true
+      - name: body
+        in: body
+        schema:
+          type: object
+          properties:
+            key:
+              type: string
+            value:
+              type: string
+    responses:
+      200:
+        description: Success
+    """
+    data = request.json
+    key = data.get('key')
+    value = data.get('value')
+    if NodeClass.add_label(node_id, key, value):
+        return jsonify({"status": "success"})
+    return jsonify({"status": "error", "message": "Failed to add label"}), 500
+
+@app.route('/node/<node_id>/label/<key>', methods=['DELETE'])
+def delete_node_label(node_id, key):
+    """
+    Delete node label
+    ---
+    parameters:
+      - name: node_id
+        in: path
+        type: string
+        required: true
+      - name: key
+        in: path
+        type: string
+        required: true
+    responses:
+      200:
+        description: Success
+    """
+    if NodeClass.remove_label(node_id, key):
+        return jsonify({"status": "success"})
+    return jsonify({"status": "error", "message": "Failed to delete label"}), 500
+
 
 @app.route('/stack', methods=['GET'])
 def list_stacks():

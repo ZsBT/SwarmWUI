@@ -25,8 +25,10 @@ Methods:
 All Docker node operations.
 
 Methods:
-- `list_nodes()` — lists all swarm nodes, including their status and availability.
+- `list_nodes()` — lists all swarm nodes, including their status, availability, and labels.
 - `update_node(name_or_id, availability)` — changes a node's availability (active, pause, drain).
+- `add_label(node_id, key, value)` — adds or updates a label on a node.
+- `remove_label(node_id, key)` — removes a label from a node.
 
 **`ServiceClass`**
 All Docker service operations.

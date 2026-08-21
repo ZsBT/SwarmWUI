@@ -53,10 +53,20 @@
     <div v-if="activeTab === 'nodes'">
         <h3>Nodes</h3>
         <table class="table table-bordered">
-            <thead><tr><th>Hostname</th><th>Status</th><th>Availability</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Hostname</th><th>Labels</th><th>Status</th><th>Availability</th><th>Actions</th></tr></thead>
             <tbody>
                 <tr v-for="n in nodes" :class="{'green-row': n.availability === 'active', 'bg-warning': n.availability === 'pause', 'red-row': n.availability === 'drain'}">
                     <td>{{ n.hostname }}</td>
+                    <td>
+                        <span v-for="(value, key) in n.labels" class="badge bg-secondary me-1">
+                            {{ key }}={{ value }} 
+                            <button type="button" class="btn-close btn-close-white" @click="deleteNodeLabel(n.id, key)"></button>
+                        </span>
+                        <div class="input-group input-group-sm mt-1">
+                            <input type="text" class="form-control" v-model="n.newLabel" placeholder="key=value">
+                            <button class="btn btn-outline-secondary" type="button" @click="addNodeLabel(n.id, n.newLabel)">+</button>
+                        </div>
+                    </td>
                     <td>{{ n.status }}</td>
                     <td>{{ n.availability }}</td>
                     <td>
@@ -227,6 +237,31 @@
                     .catch(err => {
                         alert('Failed to update: ' + err.response.data.message);
                     });
+            },
+            addNodeLabel(node_id, labelStr) {
+                if (!labelStr || !labelStr.includes('=')) {
+                    alert('Label must be in key=value format');
+                    return;
+                }
+                const [key, value] = labelStr.split('=');
+                axios.post(`/node/${node_id}/label`, { key, value })
+                    .then(() => {
+                        this.fetchData();
+                    })
+                    .catch(err => {
+                        alert('Failed to add label: ' + err.response.data.message);
+                    });
+            },
+            deleteNodeLabel(node_id, key) {
+                if (confirm('Delete label ' + key + '?')) {
+                    axios.delete(`/node/${node_id}/label/${key}`)
+                        .then(() => {
+                            this.fetchData();
+                        })
+                        .catch(err => {
+                            alert('Failed to delete label: ' + err.response.data.message);
+                        });
+                }
             },
             deleteStack(name) {
                 if(confirm('Delete stack ' + name + '?')) {

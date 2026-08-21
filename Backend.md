@@ -54,8 +54,10 @@ All endpoints return replicas as:
 | POST | `/service/{name_or_id}/update` | Update service (body: `{"image": "..."}`) |
 | POST | `/service/{name_or_id}/scale/{num}` | Scale service to `num` replicas |
 | POST | `/service/{name_or_id}/pull` | Force pull latest digest + redeploy |
-| GET | `/node` | List all nodes |
-| POST | `/node/{name_or_id}` | Change node availability (online, drain, etc) |
+| GET | /node | List all nodes |
+| POST | /node/{name_or_id} | Change node availability (online, drain, etc) |
+| POST | /node/{name_or_id}/label | Add or update a docker node label |
+| DELETE | /node/{name_or_id}/label/{key} | Delete a docker node label |
 
 ## Example JSON requests/responses for all endpoints:
 

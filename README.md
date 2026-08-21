@@ -17,6 +17,7 @@ The frontend is a single-page Vue + Bootstrap HTML file with JS and CSS.
 - No authentication needed
 - http only, no ssl
 - use existing modules ( builtin + externals ) if needed, we don't have to write everything from scratch
+- use web searches only when really neccessary
 
 ## Working method
 
@@ -37,6 +38,7 @@ Update all four MD files after each coding task (except bugfixes) if something r
     - [X] nodes
     - [X] stacks
     - [X] Swagger API documentation
+    - [X] node labels
 - [X] frontend coding
     - [X] Basic Structure & Vue Integration
     - [X] Modals & Functionality

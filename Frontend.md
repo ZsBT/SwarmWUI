@@ -15,6 +15,7 @@
 #### Node modal
 - lists the swarm nodes
 - we can change a node availability here.
+- we can add/remove docker node labels here.
 
 #### Stack modal
 - a button for opening the Deploy Stack modal

@@ -9,3 +9,4 @@
 - **Features**: 
     - Added "Force Update" button to service table to trigger a `POST /service/{name}/update` without an image body.
     - Added a footer with links to Swagger API documentation and the project repository.
+    - Added support for Node Labels: backend now supports listing labels, adding, and deleting labels. Frontend needs to be updated to expose this functionality.
