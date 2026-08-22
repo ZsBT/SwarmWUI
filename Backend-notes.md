@@ -42,4 +42,9 @@ Methods:
 - `scale_service(name_or_id, num)` — calls `svc.scale(num)`
 - `force_pull_update(name_or_id)` — makes a service forcibly pull the newest docker image, using `subprocess` calls.
 
+---
+### Logging
+- Added `logging.info` to all backend functions to trace activities, including digest in force-pull update logs.
+
+
 

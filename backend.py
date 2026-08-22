@@ -22,6 +22,7 @@ client = docker.from_env()
 class ServiceClass:
     @staticmethod
     def list_services():
+        logger.info("Listing all services")
         try:
             services = client.services.list()
             result = []
@@ -69,6 +70,7 @@ class ServiceClass:
 
     @staticmethod
     def get_service_tasks(name_or_id):
+        logger.info(f"Getting tasks for service: {name_or_id}")
         try:
             svc = client.services.get(name_or_id)
             tasks = svc.tasks()
@@ -88,6 +90,7 @@ class ServiceClass:
 
     @staticmethod
     def delete_service(name_or_id):
+        logger.info(f"Deleting service: {name_or_id}")
         try:
             svc = client.services.get(name_or_id)
             svc.remove()
@@ -98,6 +101,7 @@ class ServiceClass:
 
     @staticmethod
     def rollback_service(name_or_id):
+        logger.info(f"Rolling back service: {name_or_id}")
         try:
             svc = client.services.get(name_or_id)
             # Rollback logic via update with rollback config
@@ -113,8 +117,10 @@ class ServiceClass:
             svc = client.services.get(name_or_id)
             if image:
                 # Force pull update
+                logger.info(f"Updating service w/ pull: {name_or_id}")
                 return ServiceClass.force_pull_update(name_or_id)
             else:
+                logger.info(f"Updating service: {name_or_id}")
                 svc.update(force_update=True)
             return True
         except Exception as e:
@@ -123,6 +129,7 @@ class ServiceClass:
 
     @staticmethod
     def scale_service(name_or_id, num):
+        logger.info(f"Scaling service: {name_or_id} to {num} replicas")
         try:
             svc = client.services.get(name_or_id)
             svc.scale(num)
@@ -160,6 +167,7 @@ class ServiceClass:
 
     @staticmethod
     def force_pull_update(name_or_id):
+        logger.info(f"Force pulling update for service: {name_or_id}")
         try:
             svc = client.services.get(name_or_id)
             image = svc.attrs.get('Spec', {}).get('TaskTemplate', {}).get('ContainerSpec', {}).get('Image', '').split("@")[0]
@@ -172,6 +180,7 @@ class ServiceClass:
 
             # Update service to use the new digest
             # Docker handles the rolling update automatically when image reference changes
+            logger.info(f"Updating service {name_or_id} with digest {new_digest}")
             svc.update(image=f"{image}@{new_digest}")
             
             return True
@@ -182,6 +191,7 @@ class ServiceClass:
 class NodeClass:
     @staticmethod
     def list_nodes():
+        logger.info("Listing all nodes")
         try:
             nodes = client.nodes.list()
             result = []
@@ -200,6 +210,7 @@ class NodeClass:
 
     @staticmethod
     def update_node(name_or_id, availability):
+        logger.info(f"Updating node {name_or_id} to {availability}")
         try:
             node = client.nodes.get(name_or_id)
             node.update(node_spec={
@@ -214,6 +225,7 @@ class NodeClass:
 
     @staticmethod
     def add_label(node_id, key, value):
+        logger.info(f"Adding label {key}={value} to node {node_id}")
         try:
             node = client.nodes.get(node_id)
             labels = node.attrs.get('Spec', {}).get('Labels', {}).copy()
@@ -230,6 +242,7 @@ class NodeClass:
 
     @staticmethod
     def remove_label(node_id, key):
+        logger.info(f"Removing label {key} from node {node_id}")
         try:
             node = client.nodes.get(node_id)
             labels = node.attrs.get('Spec', {}).get('Labels', {}).copy()
@@ -248,6 +261,7 @@ class NodeClass:
 class StackClass:
     @staticmethod
     def list_stacks():
+        logger.info("Listing all stacks")
         # Aggregates services by namespace label
         stacks = {}
         for svc in client.services.list():
@@ -259,6 +273,7 @@ class StackClass:
 
     @staticmethod
     def delete_stack(name):
+        logger.info(f"Deleting stack: {name}")
         try:
             # Removes all services in the namespace
             for svc in client.services.list(filters={'label': f'com.docker.stack.namespace={name}'}):
@@ -270,6 +285,7 @@ class StackClass:
 
     @staticmethod
     def _async_deploy(name, compose_yaml):
+        logger.info(f"Deploying stack: {name}")
         try:
             with tempfile.NamedTemporaryFile(mode='w', suffix='.yml', delete=False) as tmp:
                 tmp.write(compose_yaml)
@@ -283,6 +299,7 @@ class StackClass:
 
     @staticmethod
     def deploy_stack(name, compose_yaml):
+        logger.info(f"Queuing deployment for stack: {name}")
         # Fire and forget
         thread = threading.Thread(target=StackClass._async_deploy, args=(name, compose_yaml))
         thread.start()
