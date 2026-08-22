@@ -50,21 +50,14 @@ class ServiceClass:
 
                 image_ref = svc.attrs.get('Spec', {}).get('TaskTemplate', {}).get('ContainerSpec', {}).get('Image', '')
                 
-                # Fetch image created date
-                image_created = "Unknown"
-                try:
-                    img = client.images.get(image_ref)
-                    # "Created": "2026-08-22T20:08:19.022661177+02:00" -> 2026-08-22
-                    created_raw = img.attrs.get('Created', '')
-                    if created_raw:
-                        image_created = created_raw.split('T')[0]
-                except Exception as e:
-                    logger.error(f"Error getting image {image_ref} details: {e}")
+                image_digest = ""
+                if "@" in image_ref:
+                    image_digest = image_ref.split("@", 1)[1]
 
                 result.append({
                     "name": svc.name,
                     "image": image_ref,
-                    "image_created": image_created,
+                    "image_digest": image_digest,
                     "replicas": {"desired": desired, "running": running},
                     "mode": 'Replicated' if 'Replicated' in mode else 'Global',
                     "nodes": node_hostnames

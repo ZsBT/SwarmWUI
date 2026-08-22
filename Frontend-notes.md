@@ -11,4 +11,4 @@
     - Added a footer with links to Swagger API documentation and the project repository.
     - Added support for Node Labels: backend now supports listing labels, adding, and deleting labels. Frontend needs to be updated to expose this functionality.
     - Prevented `Actions` column from wrapping in all tables by adding `text-nowrap` Bootstrap class.
-    - Image column now shows stripped image name, and displays the image creation date (YYYY-MM-DD) on hover as a tooltip.
+    - Image column now shows stripped image name, and displays the image digest (if present) on hover as a tooltip.
