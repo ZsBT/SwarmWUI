@@ -7,7 +7,7 @@
 
 - Light/Dark theme. Toggle button on the top right corner.
 - Menu: node, stack, service. When clicked, the relevant modal shows up.
-- lists (tables) have a header and make it sortable. 
+- Lists are tables with sortable operational columns: hostname/status/availability for nodes, name/service count for stacks, and name/image/desired replicas for services.
 
 #### Footer
 - Contains links to Swagger documentation and the project repository.
@@ -35,7 +35,7 @@
 - shows the tasks for that service, sorted by timestamp desc by default
 
 ### Refresh lists in the modals
-- Only the active tab is refreshed.
+- Only the active tab is refreshed, including after switching tabs.
 - Auto-refresh every 1m by default.
 - Auto-refresh can be turned off.
 - Refresh button.
@@ -44,4 +44,7 @@
 
 All action buttons carry a tooltip.
 
+### Feedback and request handling
 
+- API failures are shown as time-limited status notifications instead of being silently ignored.
+- Dynamic URL path values are encoded before requests are made, so Docker names and label keys are handled safely.

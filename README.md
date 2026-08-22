@@ -12,6 +12,9 @@ Communicates with the Docker daemon via `/var/run/docker.sock`.
 
 The frontend is a single-page Vue + Bootstrap HTML file with JS and CSS.
 
+The active frontend tab is refreshed on load, when selected, and every minute while
+auto-refresh is enabled. Tables can be sorted by their primary operational fields.
+
 ## Key notes
 
 - No authentication needed
@@ -45,4 +48,3 @@ Update all four MD files after each coding task (except bugfixes) if something r
 - [X] CI
     - [X] Dockerfile
     - [X] Github+Gitea action workflow
-

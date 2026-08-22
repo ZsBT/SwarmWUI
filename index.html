@@ -26,45 +26,51 @@
         body.dark-mode .red-row, body.dark-mode .red-row td { background-color: #842029 !important; color: #f8d7da; }
         body.dark-mode .green-row, body.dark-mode .green-row td { background-color: #0f5132 !important; color: #d1e7dd; }
         .clickable-row { cursor: pointer; }
+        .sort-button { color: inherit; font: inherit; }
     </style>
 </head>
 <body>
 
 <div id="app" class="container">
+    <div class="toast-container position-fixed top-0 end-0 p-3">
+        <div v-if="notification" class="alert mb-0" :class="`alert-${notification.type}`" role="alert">
+            {{ notification.message }}
+        </div>
+    </div>
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h1>SwarmWUI</h1>
         <div>
-            <button class="btn btn-sm btn-outline-secondary" @click="fetchData">Refresh Now</button>
-            <button class="btn btn-sm" :class="autoRefresh ? 'btn-success' : 'btn-warning'" @click="toggleAutoRefresh">
+            <button class="btn btn-sm btn-outline-secondary" title="Refresh current tab" @click="fetchData">Refresh Now</button>
+            <button class="btn btn-sm" :class="autoRefresh ? 'btn-success' : 'btn-warning'" title="Toggle auto-refresh" @click="toggleAutoRefresh">
                 Auto-Refresh: {{ autoRefresh ? 'On' : 'Off' }}
             </button>
-            <button class="btn btn-secondary btn-sm" @click="toggleTheme">Toggle Theme</button>
+            <button class="btn btn-secondary btn-sm" title="Toggle color theme" @click="toggleTheme">Toggle Theme</button>
         </div>
     </div>
 
     <!-- Nav -->
     <ul class="nav nav-tabs mb-4">
-        <li class="nav-item"><a class="nav-link" :class="{active: activeTab === 'nodes'}" href="#" @click="activeTab = 'nodes'">Nodes</a></li>
-        <li class="nav-item"><a class="nav-link" :class="{active: activeTab === 'stacks'}" href="#" @click="activeTab = 'stacks'">Stacks</a></li>
-        <li class="nav-item"><a class="nav-link" :class="{active: activeTab === 'services'}" href="#" @click="activeTab = 'services'">Services</a></li>
+        <li class="nav-item"><button type="button" class="nav-link" :class="{active: activeTab === 'nodes'}" @click="selectTab('nodes')">Nodes</button></li>
+        <li class="nav-item"><button type="button" class="nav-link" :class="{active: activeTab === 'stacks'}" @click="selectTab('stacks')">Stacks</button></li>
+        <li class="nav-item"><button type="button" class="nav-link" :class="{active: activeTab === 'services'}" @click="selectTab('services')">Services</button></li>
     </ul>
 
     <!-- Nodes Tab -->
     <div v-if="activeTab === 'nodes'">
         <h3>Nodes</h3>
         <table class="table table-bordered">
-            <thead><tr><th>Hostname</th><th>Labels</th><th>Status</th><th>Availability</th><th class="text-nowrap">Actions</th></tr></thead>
+            <thead><tr><th><button class="btn btn-link p-0 sort-button" @click="setSort('nodeSort', 'hostname')">Hostname {{ sortIndicator(nodeSort, 'hostname') }}</button></th><th>Labels</th><th><button class="btn btn-link p-0 sort-button" @click="setSort('nodeSort', 'status')">Status {{ sortIndicator(nodeSort, 'status') }}</button></th><th><button class="btn btn-link p-0 sort-button" @click="setSort('nodeSort', 'availability')">Availability {{ sortIndicator(nodeSort, 'availability') }}</button></th><th class="text-nowrap">Actions</th></tr></thead>
             <tbody>
-                <tr v-for="n in nodes" :class="{'green-row': n.availability === 'active', 'bg-warning': n.availability === 'pause', 'red-row': n.availability === 'drain'}">
+                <tr v-for="n in sortedNodes" :key="n.id" :class="{'green-row': n.availability === 'active', 'bg-warning': n.availability === 'pause', 'red-row': n.availability === 'drain'}">
                     <td>{{ n.hostname }}</td>
                     <td>
-                        <span v-for="(value, key) in n.labels" class="badge bg-secondary me-1">
+                        <span v-for="(value, key) in n.labels" :key="key" class="badge bg-secondary me-1">
                             {{ key }}={{ value }} 
-                            <button type="button" class="btn-close btn-close-white" @click="deleteNodeLabel(n.id, key)"></button>
+                            <button type="button" class="btn-close btn-close-white" :aria-label="`Delete ${key} label`" title="Delete label" @click="deleteNodeLabel(n.id, key)"></button>
                         </span>
                         <div class="input-group input-group-sm mt-1">
                             <input type="text" class="form-control" v-model="n.newLabel" placeholder="key=value">
-                            <button class="btn btn-outline-secondary" type="button" @click="addNodeLabel(n.id, n.newLabel)">+</button>
+                            <button class="btn btn-outline-secondary" type="button" title="Add label" @click="addNodeLabel(n.id, n.newLabel)">+</button>
                         </div>
                     </td>
                     <td>{{ n.status }}</td>
@@ -85,19 +91,19 @@
     <div v-if="activeTab === 'stacks'">
         <h3>Stacks</h3>
         <table class="table table-bordered">
-            <thead><tr><th>Stack Name</th><th>Services</th><th class="text-nowrap">Actions</th></tr></thead>
+            <thead><tr><th><button class="btn btn-link p-0 sort-button" @click="setSort('stackSort', 'name')">Stack Name {{ sortIndicator(stackSort, 'name') }}</button></th><th><button class="btn btn-link p-0 sort-button" @click="setSort('stackSort', 'serviceCount')">Services {{ sortIndicator(stackSort, 'serviceCount') }}</button></th><th class="text-nowrap">Actions</th></tr></thead>
             <tbody>
-                <tr v-for="s in stacks">
+                <tr v-for="s in sortedStacks" :key="s.name">
                     <td class="clickable-row" @click="openStack(s)">{{ s.name }}</td>
                     <td class="clickable-row" @click="openStack(s)">{{ s.services.length }}</td>
-                    <td class="text-nowrap"><button class="btn btn-sm btn-danger" @click="deleteStack(s.name)">Delete</button></td>
+                    <td class="text-nowrap"><button class="btn btn-sm btn-danger" title="Delete stack" @click="deleteStack(s.name)">Delete</button></td>
                 </tr>
             </tbody>
         </table>
         <div class="mt-3">
             <input type="text" v-model="newStackName" placeholder="Stack Name" class="form-control d-inline-block w-25">
             <input type="file" ref="stackFile" class="form-control d-inline-block w-25">
-            <button class="btn btn-primary" @click="deployStack">Deploy Stack</button>
+            <button class="btn btn-primary" title="Deploy stack" @click="deployStack">Deploy Stack</button>
         </div>
     </div>
 
@@ -106,9 +112,9 @@
         <h3>Services</h3>
         <input type="text" v-model="serviceSearch" placeholder="Search services (regex)..." class="form-control mb-3">
         <table class="table table-bordered">
-            <thead><tr><th>Service Name</th><th>Image</th><th>Replicas</th><th>Nodes</th><th class="text-nowrap">Actions</th></tr></thead>
+            <thead><tr><th><button class="btn btn-link p-0 sort-button" @click="setSort('serviceSort', 'name')">Service Name {{ sortIndicator(serviceSort, 'name') }}</button></th><th><button class="btn btn-link p-0 sort-button" @click="setSort('serviceSort', 'image')">Image {{ sortIndicator(serviceSort, 'image') }}</button></th><th><button class="btn btn-link p-0 sort-button" @click="setSort('serviceSort', 'desired')">Replicas {{ sortIndicator(serviceSort, 'desired') }}</button></th><th>Nodes</th><th class="text-nowrap">Actions</th></tr></thead>
             <tbody>
-                <tr v-for="s in filteredServices" :class="s.replicas.running === s.replicas.desired ? 'green-row' : 'red-row'">
+                <tr v-for="s in filteredServices" :key="s.name" :class="s.replicas.running === s.replicas.desired ? 'green-row' : 'red-row'">
                     <td>{{ s.name }}</td>
                     <td :title="s.image_digest">{{ s.image.split('@')[0] }}</td>
                     <td>
@@ -118,7 +124,7 @@
                     </td>
                     <td>{{ s.nodes.join(', ') }}</td>
                     <td class="text-nowrap">
-                        <button class="btn btn-sm btn-primary" title="Tasks" @click="openTasks(s.name)"><i class="bi bi-list-task"></i></button>
+                        <button class="btn btn-sm btn-primary" title="View tasks" aria-label="View tasks" @click="openTasks(s.name)"><i class="bi bi-list-task"></i></button>
                         <button class="btn btn-sm btn-info" title="Rollback" @click="rollbackService(s.name)"><i class="bi bi-arrow-counterclockwise"></i></button>
                         <button class="btn btn-sm btn-warning" title="Force Update" @click="forceUpdateService(s.name)"><i class="bi bi-arrow-repeat"></i></button>
                         <button class="btn btn-sm btn-danger" title="Delete" @click="deleteService(s.name)"><i class="bi bi-trash"></i></button>
@@ -140,7 +146,7 @@
                     <table class="table">
                         <thead><tr><th>Node</th><th>Status</th><th>Timestamp</th></tr></thead>
                         <tbody>
-                            <tr v-for="t in tasks">
+                            <tr v-for="t in tasks" :key="t.id">
                                 <td>{{ t.node }}</td>
                                 <td>{{ t.status }}</td>
                                 <td>{{ new Date(t.timestamp).toLocaleString() }}</td>
@@ -162,7 +168,7 @@
                 </div>
                 <div class="modal-body">
                     <ul>
-                        <li v-for="service in selectedStackServices">{{ service }}</li>
+                        <li v-for="service in selectedStackServices" :key="service">{{ service }}</li>
                     </ul>
                 </div>
             </div>
@@ -193,21 +199,76 @@
                 newStackName: '',
                 selectedServiceName: '',
                 selectedStackName: '',
-                selectedStackServices: []
+                selectedStackServices: [],
+                notification: null,
+                notificationTimer: null,
+                nodeSort: { key: 'hostname', direction: 'asc' },
+                stackSort: { key: 'name', direction: 'asc' },
+                serviceSort: { key: 'name', direction: 'asc' }
             }
         },
         computed: {
+            sortedNodes() {
+                return this.sortRows(this.nodes, this.nodeSort);
+            },
+            sortedStacks() {
+                return this.sortRows(this.stacks, this.stackSort);
+            },
             filteredServices() {
-                if (this.serviceSearch.length < 3) return this.services;
+                let services = this.services;
+                if (this.serviceSearch.length < 3) return this.sortRows(services, this.serviceSort);
                 try {
                     const regex = new RegExp(this.serviceSearch, 'i');
-                    return this.services.filter(s => regex.test(s.name) || regex.test(s.image));
+                    services = services.filter(s => regex.test(s.name) || regex.test(s.image));
                 } catch (e) {
-                    return this.services;
+                    // Keep the current list visible while the search expression is incomplete.
                 }
+                return this.sortRows(services, this.serviceSort);
             }
         },
         methods: {
+            path(...parts) {
+                return '/' + parts.map(part => encodeURIComponent(part)).join('/');
+            },
+            showNotification(message, type = 'success') {
+                clearTimeout(this.notificationTimer);
+                this.notification = { message, type };
+                this.notificationTimer = setTimeout(() => this.notification = null, 5000);
+            },
+            showError(error) {
+                const message = error.response?.data?.message || error.message || 'Request failed';
+                this.showNotification(message, 'danger');
+            },
+            setSort(name, key) {
+                const sort = this[name];
+                this[name] = {
+                    key,
+                    direction: sort.key === key && sort.direction === 'asc' ? 'desc' : 'asc'
+                };
+            },
+            sortIndicator(sort, key) {
+                if (sort.key !== key) return '';
+                return sort.direction === 'asc' ? '▲' : '▼';
+            },
+            sortRows(rows, sort) {
+                const valueFor = (row) => {
+                    if (sort.key === 'desired') return row.replicas.desired;
+                    if (sort.key === 'serviceCount') return row.services.length;
+                    return row[sort.key] ?? '';
+                };
+                return [...rows].sort((left, right) => {
+                    const a = valueFor(left);
+                    const b = valueFor(right);
+                    const comparison = typeof a === 'number' && typeof b === 'number'
+                        ? a - b
+                        : String(a).localeCompare(String(b));
+                    return sort.direction === 'asc' ? comparison : -comparison;
+                });
+            },
+            selectTab(tab) {
+                this.activeTab = tab;
+                this.fetchData();
+            },
             toggleTheme() {
                 this.darkMode = !this.darkMode;
                 document.body.classList.toggle('dark-mode', this.darkMode);
@@ -223,49 +284,60 @@
             startRefreshInterval() {
                 this.refreshInterval = setInterval(this.fetchData, 60000);
             },
-            fetchData() {
-                axios.get('/node').then(res => this.nodes = res.data);
-                axios.get('/stack').then(res => this.stacks = res.data);
-                axios.get('/service').then(res => this.services = res.data);
+            async fetchData() {
+                const endpointByTab = {
+                    nodes: ['/node', 'nodes'],
+                    stacks: ['/stack', 'stacks'],
+                    services: ['/service', 'services']
+                };
+                const [endpoint, property] = endpointByTab[this.activeTab];
+                try {
+                    this[property] = (await axios.get(endpoint)).data;
+                } catch (error) {
+                    this.showError(error);
+                }
             },
-            updateNodeAvailability(id, availability) {
-                axios.post(`/node/${id}`, { availability: availability })
-                    .then(() => {
-                        this.fetchData();
-                        alert('Availability updated');
-                    })
-                    .catch(err => {
-                        alert('Failed to update: ' + err.response.data.message);
-                    });
+            async updateNodeAvailability(id, availability) {
+                try {
+                    await axios.post(this.path('node', id), { availability });
+                    this.showNotification('Availability updated');
+                    this.fetchData();
+                } catch (error) {
+                    this.showError(error);
+                }
             },
-            addNodeLabel(node_id, labelStr) {
+            async addNodeLabel(node_id, labelStr) {
                 if (!labelStr || !labelStr.includes('=')) {
-                    alert('Label must be in key=value format');
+                    this.showNotification('Label must be in key=value format', 'warning');
                     return;
                 }
-                const [key, value] = labelStr.split('=');
-                axios.post(`/node/${node_id}/label`, { key, value })
-                    .then(() => {
-                        this.fetchData();
-                    })
-                    .catch(err => {
-                        alert('Failed to add label: ' + err.response.data.message);
-                    });
+                const separator = labelStr.indexOf('=');
+                const key = labelStr.slice(0, separator).trim();
+                const value = labelStr.slice(separator + 1).trim();
+                if (!key || !value) {
+                    this.showNotification('Label must include both a key and value', 'warning');
+                    return;
+                }
+                try {
+                    await axios.post(this.path('node', node_id, 'label'), { key, value });
+                    this.showNotification('Label added');
+                    this.fetchData();
+                } catch (error) {
+                    this.showError(error);
+                }
             },
             deleteNodeLabel(node_id, key) {
                 if (confirm('Delete label ' + key + '?')) {
-                    axios.delete(`/node/${node_id}/label/${key}`)
-                        .then(() => {
-                            this.fetchData();
-                        })
-                        .catch(err => {
-                            alert('Failed to delete label: ' + err.response.data.message);
-                        });
+                    axios.delete(this.path('node', node_id, 'label', key))
+                        .then(() => { this.showNotification('Label deleted'); this.fetchData(); })
+                        .catch(error => this.showError(error));
                 }
             },
             deleteStack(name) {
                 if(confirm('Delete stack ' + name + '?')) {
-                    axios.delete(`/stack/${name}`).then(() => this.fetchData());
+                    axios.delete(this.path('stack', name))
+                        .then(() => { this.showNotification('Stack deleted'); this.fetchData(); })
+                        .catch(error => this.showError(error));
                 }
             },
             deployStack() {
@@ -273,32 +345,42 @@
                 const file = this.$refs.stackFile.files[0];
                 const reader = new FileReader();
                 reader.onload = (e) => {
-                    axios.post(`/stack/${this.newStackName}`, e.target.result, {
+                    axios.post(this.path('stack', this.newStackName), e.target.result, {
                         headers: { 'Content-Type': 'text/plain' }
                     }).then(() => {
                         this.fetchData();
                         this.newStackName = '';
                         this.$refs.stackFile.value = '';
-                    });
+                        this.showNotification('Stack deployment queued');
+                    }).catch(error => this.showError(error));
                 };
+                reader.onerror = () => this.showNotification('Could not read the compose file', 'danger');
                 reader.readAsText(file);
             },
             scaleService(name, num) {
-                axios.post(`/service/${name}/scale/${num}`).then(() => this.fetchData());
+                axios.post(this.path('service', name, 'scale', num))
+                    .then(() => { this.showNotification('Service scaled'); this.fetchData(); })
+                    .catch(error => this.showError(error));
             },
             forceUpdateService(name) {
                 if(confirm('Force update service ' + name + '?')) {
-                    axios.post(`/service/${name}/update`, {}).then(() => this.fetchData());
+                    axios.post(this.path('service', name, 'update'), {})
+                        .then(() => { this.showNotification('Service update started'); this.fetchData(); })
+                        .catch(error => this.showError(error));
                 }
             },
             rollbackService(name) {
                 if(confirm('Rollback service ' + name + '?')) {
-                    axios.post(`/service/${name}/rollback`, {}).then(() => this.fetchData());
+                    axios.post(this.path('service', name, 'rollback'), {})
+                        .then(() => { this.showNotification('Service rollback started'); this.fetchData(); })
+                        .catch(error => this.showError(error));
                 }
             },
             deleteService(name) {
                 if(confirm('Delete service ' + name + '?')) {
-                    axios.delete(`/service/${name}`).then(() => this.fetchData());
+                    axios.delete(this.path('service', name))
+                        .then(() => { this.showNotification('Service deleted'); this.fetchData(); })
+                        .catch(error => this.showError(error));
                 }
             },
             openStack(s) {
@@ -309,11 +391,11 @@
             },
             openTasks(name) {
                 this.selectedServiceName = name;
-                axios.get(`/service/${name}`).then(res => {
+                axios.get(this.path('service', name)).then(res => {
                     this.tasks = res.data;
                     const modal = new bootstrap.Modal(document.getElementById('taskModal'));
                     modal.show();
-                });
+                }).catch(error => this.showError(error));
             }
         },
         mounted() {

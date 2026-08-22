@@ -1,4 +1,5 @@
 import os
+import json
 import logging
 import docker
 import subprocess
@@ -22,7 +23,7 @@ client = docker.from_env()
 class ServiceClass:
     @staticmethod
     def list_services():
-        logger.info("Listing all services")
+        logger.debug("Listing all services")
         try:
             services = client.services.list()
             result = []
@@ -70,7 +71,7 @@ class ServiceClass:
 
     @staticmethod
     def get_service_tasks(name_or_id):
-        logger.info(f"Getting tasks for service: {name_or_id}")
+        logger.debug(f"Getting tasks for service: {name_or_id}")
         try:
             svc = client.services.get(name_or_id)
             tasks = svc.tasks()
@@ -116,9 +117,8 @@ class ServiceClass:
         try:
             svc = client.services.get(name_or_id)
             if image:
-                # Force pull update
-                logger.info(f"Updating service w/ pull: {name_or_id}")
-                return ServiceClass.force_pull_update(name_or_id)
+                logger.info(f"Updating service {name_or_id} with image {image}")
+                return ServiceClass.force_pull_update(name_or_id, image)
             else:
                 logger.info(f"Updating service: {name_or_id}")
                 svc.update(force_update=True)
@@ -140,37 +140,40 @@ class ServiceClass:
 
     @staticmethod
     def _get_image_digest(image):
-        """Helper to get remote image digest."""
+        """Return the registry manifest digest for an image reference."""
         try:
-            # Using 'docker buildx imagetools' or similar might be more robust
-            # but 'docker manifest inspect' is generally available.
             result = subprocess.run(
-                ["/usr/bin/docker", "manifest", "inspect", image],
-                capture_output=True, text=True, check=True
+                ["/usr/bin/docker", "manifest", "inspect", "--verbose", image],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=30,
             )
-            # This is a simplification; handling multi-arch manifests might be complex
-            # For now, let's assume simple tag-based digest
-            # We need to parse the JSON output to get the digest.
-            # Alternatively, docker pull and inspect locally might be safer
-            # but requires network access.
-            
-            # Simplified for now, let's just pull and get local digest
-            subprocess.run(["/usr/bin/docker", "pull", image], check=True)
-            inspect = subprocess.run(
-                ["/usr/bin/docker", "inspect", "--format={{.Id}}", image],
-                capture_output=True, text=True, check=True
-            )
-            return inspect.stdout.strip()
-        except Exception as e:
-            logger.error(f"Error getting image digest for {image}: {e}")
+            digest = json.loads(result.stdout).get("Descriptor", {}).get("digest")
+            if not digest or not digest.startswith("sha256:"):
+                logger.error("Registry did not return a manifest digest for image %s", image)
+                return None
+            return digest
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
+            stderr = getattr(e, "stderr", "") or ""
+            logger.error("Error getting registry manifest digest for %s: %s %s", image, e, stderr.strip())
             return None
 
     @staticmethod
-    def force_pull_update(name_or_id):
+    def force_pull_update(name_or_id, image=None):
         logger.info(f"Force pulling update for service: {name_or_id}")
         try:
             svc = client.services.get(name_or_id)
-            image = svc.attrs.get('Spec', {}).get('TaskTemplate', {}).get('ContainerSpec', {}).get('Image', '').split("@")[0]
+            current_image = svc.attrs.get('Spec', {}).get('TaskTemplate', {}).get('ContainerSpec', {}).get('Image', '')
+            if image and "@" in image:
+                logger.info("Updating service %s with supplied digest-pinned image %s", name_or_id, image)
+                svc.update(image=image)
+                return True
+
+            image = (image or current_image).split("@", 1)[0]
+            if not image:
+                logger.error("Service %s has no image reference", name_or_id)
+                return False
             
             new_digest = ServiceClass._get_image_digest(image)
             
@@ -178,8 +181,8 @@ class ServiceClass:
                 logger.error("Could not determine new image digest")
                 return False
 
-            # Update service to use the new digest
-            # Docker handles the rolling update automatically when image reference changes
+            # A manifest digest, unlike a local image ID, is a valid immutable
+            # service image reference. Swarm pulls it on the target nodes.
             logger.info(f"Updating service {name_or_id} with digest {new_digest}")
             svc.update(image=f"{image}@{new_digest}")
             
@@ -191,7 +194,7 @@ class ServiceClass:
 class NodeClass:
     @staticmethod
     def list_nodes():
-        logger.info("Listing all nodes")
+        logger.debug("Listing all nodes")
         try:
             nodes = client.nodes.list()
             result = []
@@ -261,7 +264,7 @@ class NodeClass:
 class StackClass:
     @staticmethod
     def list_stacks():
-        logger.info("Listing all stacks")
+        logger.debug("Listing all stacks")
         # Aggregates services by namespace label
         stacks = {}
         for svc in client.services.list():

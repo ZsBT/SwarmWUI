@@ -11,7 +11,7 @@ what response can be expected.
 - Prepare for a multi-node docker swarm environment
 - All responses are in JSON format
 - Container respects TZ environment variable
-- **Validation**: Strict input validation for all POST bodies (especially YAML).
+- **Validation**: JSON operation bodies and compose YAML should be validated before invoking Docker.
 - **Long-running operations**: Consider asynchronous job status tracking for `deploy` operations.
 
 ### API Error Responses
@@ -31,7 +31,7 @@ All endpoints return replicas as:
 ### Key implementation notes
 
 - **Stacks are label-based**: `com.docker.stack.namespace` label on each service.
-- for **`force_pull_update` , consider digest pinning**: 
+- **Image updates are digest-pinned**: the Docker CLI resolves the requested tag to its remote registry manifest digest; the service is updated to `image@sha256:...`. Local Docker image IDs are not used as registry digests.
 - **Node hostname resolution**: use node names instead of ID-s
 - **Task timestamp**: `task["Status"]["Timestamp"]` — ISO8601 string, included as-is.
 
@@ -91,13 +91,15 @@ Response: `{"status": "success"}`
 
 ### POST /service/{name_or_id}/update
 Request body: `{"image": "nginx:latest"}` (image optional). If body is empty or image is not provided, this triggers a **Force Update** of the service.
+
+When `image` is supplied as a tag, that requested tag is resolved at its registry and deployed with the resulting immutable manifest digest. A supplied `image@sha256:...` reference is already immutable and is deployed as supplied.
 Response: `{"status": "success"}`
 
 ### POST /service/{name_or_id}/scale/{num}
 Response: `{"status": "success"}`
 
 ### POST /service/{name_or_id}/pull
-Fetches the latest remote image digest, updates the service specification to use this digest (pinning), and triggers a rolling update.
+Resolves the current service image tag to its latest remote registry manifest digest, updates the service specification to use this digest (pinning), and triggers a rolling update. The lookup has a 30-second timeout.
 Response: `{"status": "success"}`
 
 ### GET /node

@@ -38,13 +38,12 @@ Methods:
 - `get_service_tasks(name_or_id)` — `docker service ps` equivalent; resolves NodeID → hostname. includes `timestamp` from `Status.Timestamp`
 - `delete_service(name_or_id)` — `svc.remove()`
 - `rollback_service(name_or_id)` — checks `PreviousSpec` exists, calls `svc.update(rollback_config=...)`
-- `update_service(name_or_id, image)` — if image provided, delegates to `force_pull_update`; otherwise `svc.update(force_update=True)`
+- `update_service(name_or_id, image)` — if an image is provided, resolves and deploys that requested image; otherwise calls `svc.update(force_update=True)`
 - `scale_service(name_or_id, num)` — calls `svc.scale(num)`
-- `force_pull_update(name_or_id)` — makes a service forcibly pull the newest docker image, using `subprocess` calls.
+- `force_pull_update(name_or_id, image=None)` — resolves a supplied tag (or the service's current tag) to a registry manifest digest with `docker manifest inspect --verbose`, then pins the service to that digest. A supplied digest-pinned image is passed through unchanged. It does not use `docker inspect .Id`, which is a local image ID rather than a registry manifest digest.
 
 ---
 ### Logging
 - Added `logging.info` to all backend functions to trace activities, including digest in force-pull update logs.
-
-
+- Registry digest lookup has a 30-second subprocess timeout and logs CLI failures without exposing them in API responses.
 
