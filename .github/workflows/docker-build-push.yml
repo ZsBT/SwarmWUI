@@ -39,11 +39,5 @@ jobs:
           push: true
           tags: ghcr.io/${{ steps.repo.outputs.name }}/swarmwui:latest
 
-      - name: Call Webhook
-        if: env.WEBHOOK != ''
-        run: |
-          curl -sS -X POST "${{ env.WEBHOOK }}" || echo "Webhook call failed, but continuing..."
-        env:
-          WEBHOOK: ${{ secrets.WEBHOOK }}
 
 # vim: ai:et:ts=2:sw=2
