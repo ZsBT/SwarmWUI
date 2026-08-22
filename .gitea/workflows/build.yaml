@@ -35,11 +35,3 @@ jobs:
           build-args: |
             GIT_COMMIT=${{ env.GITHUB_SHA }}
 
-  deploy-image:
-    name: Pull Portainer webhook
-    needs: [ build-image ]
-    steps:
-        - name: Call webhook
-          run: |
-            apt -qq update && apt -y install curl >/dev/null
-            curl -skf -X POST -w 'HTTP %{http_code}' ${{ vars.WEBHOOK }}

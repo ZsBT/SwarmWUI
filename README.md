@@ -44,5 +44,5 @@ Update all four MD files after each coding task (except bugfixes) if something r
     - [X] Modals & Functionality
 - [X] CI
     - [X] Dockerfile
-    - [X] Github action workflow (build and push to Github container registry)
+    - [X] Github+Gitea action workflow
 

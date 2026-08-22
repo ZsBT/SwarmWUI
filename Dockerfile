@@ -34,3 +34,6 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
 
 # Run the backend application
 CMD ["python", "backend.py"]
+
+# docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -p 5000:5000 swarmpy
+

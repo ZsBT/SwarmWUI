@@ -53,7 +53,7 @@
     <div v-if="activeTab === 'nodes'">
         <h3>Nodes</h3>
         <table class="table table-bordered">
-            <thead><tr><th>Hostname</th><th>Labels</th><th>Status</th><th>Availability</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Hostname</th><th>Labels</th><th>Status</th><th>Availability</th><th class="text-nowrap">Actions</th></tr></thead>
             <tbody>
                 <tr v-for="n in nodes" :class="{'green-row': n.availability === 'active', 'bg-warning': n.availability === 'pause', 'red-row': n.availability === 'drain'}">
                     <td>{{ n.hostname }}</td>
@@ -69,7 +69,7 @@
                     </td>
                     <td>{{ n.status }}</td>
                     <td>{{ n.availability }}</td>
-                    <td>
+                    <td class="text-nowrap">
                         <select class="form-select form-select-sm" @change="updateNodeAvailability(n.id, $event.target.value)">
                             <option value="active" :selected="n.availability === 'active'">Active</option>
                             <option value="pause" :selected="n.availability === 'pause'">Pause</option>
@@ -85,12 +85,12 @@
     <div v-if="activeTab === 'stacks'">
         <h3>Stacks</h3>
         <table class="table table-bordered">
-            <thead><tr><th>Stack Name</th><th>Services</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Stack Name</th><th>Services</th><th class="text-nowrap">Actions</th></tr></thead>
             <tbody>
                 <tr v-for="s in stacks">
                     <td class="clickable-row" @click="openStack(s)">{{ s.name }}</td>
                     <td class="clickable-row" @click="openStack(s)">{{ s.services.length }}</td>
-                    <td><button class="btn btn-sm btn-danger" @click="deleteStack(s.name)">Delete</button></td>
+                    <td class="text-nowrap"><button class="btn btn-sm btn-danger" @click="deleteStack(s.name)">Delete</button></td>
                 </tr>
             </tbody>
         </table>
@@ -106,18 +106,18 @@
         <h3>Services</h3>
         <input type="text" v-model="serviceSearch" placeholder="Search services (regex)..." class="form-control mb-3">
         <table class="table table-bordered">
-            <thead><tr><th>Service Name</th><th>Image</th><th>Replicas</th><th>Nodes</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Service Name</th><th>Image</th><th>Replicas</th><th>Nodes</th><th class="text-nowrap">Actions</th></tr></thead>
             <tbody>
                 <tr v-for="s in filteredServices" :class="s.replicas.running === s.replicas.desired ? 'green-row' : 'red-row'">
                     <td>{{ s.name }}</td>
-                    <td>{{ s.image }}</td>
+                    <td :title="s.image_created">{{ s.image.split('@')[0] }}</td>
                     <td>
                         <input v-if="s.mode === 'Replicated'" type="number" class="form-control form-control-sm d-inline-block w-50" :value="s.replicas.desired" @change="scaleService(s.name, $event.target.value)">
                         <span v-else>{{ s.replicas.desired }}</span>
                         / {{ s.replicas.running }}
                     </td>
                     <td>{{ s.nodes.join(', ') }}</td>
-                    <td>
+                    <td class="text-nowrap">
                         <button class="btn btn-sm btn-primary" title="Tasks" @click="openTasks(s.name)"><i class="bi bi-list-task"></i></button>
                         <button class="btn btn-sm btn-info" title="Rollback" @click="rollbackService(s.name)"><i class="bi bi-arrow-counterclockwise"></i></button>
                         <button class="btn btn-sm btn-warning" title="Force Update" @click="forceUpdateService(s.name)"><i class="bi bi-arrow-repeat"></i></button>

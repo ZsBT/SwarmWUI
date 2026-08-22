@@ -6,7 +6,9 @@
 - **Auto-Refresh**: Implement a global interval or per-modal interval to refresh data.
 - **UX**: Ensure all buttons have tooltips and loading states are indicated during backend requests.
 - **Bug Fixes**: Added `Content-Type: text/plain` header to stack deployment request to fix empty file issue.
-- **Features**: 
+- **Features**:
     - Added "Force Update" button to service table to trigger a `POST /service/{name}/update` without an image body.
     - Added a footer with links to Swagger API documentation and the project repository.
     - Added support for Node Labels: backend now supports listing labels, adding, and deleting labels. Frontend needs to be updated to expose this functionality.
+    - Prevented `Actions` column from wrapping in all tables by adding `text-nowrap` Bootstrap class.
+    - Image column now shows stripped image name, and displays the image creation date (YYYY-MM-DD) on hover as a tooltip.
