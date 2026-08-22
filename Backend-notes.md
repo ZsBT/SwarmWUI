@@ -1,5 +1,7 @@
 # Coding details of the backend
 
+The backend source file is `src/backend.py`; its API documentation is maintained in the repository-root `Backend.md`.
+
 ### Logging Strategy
 - Use standard `logging` module.
 - All interactions with Docker daemon (via SDK or `subprocess`) must be logged.
@@ -35,7 +37,7 @@ All Docker service operations.
 
 Methods:
 - `list_services()` — `docker service ls` equivalent. 
-- `get_service_tasks(name_or_id)` — `docker service ps` equivalent; resolves NodeID → hostname. includes `timestamp` from `Status.Timestamp`
+- `get_service_tasks(name_or_id)` — `docker service ps` equivalent; resolves NodeID → hostname from one request-local node map, and reports unknown/missing task metadata safely. Includes `timestamp` from `Status.Timestamp` when available.
 - `delete_service(name_or_id)` — `svc.remove()`
 - `rollback_service(name_or_id)` — checks `PreviousSpec` exists, calls `svc.update(rollback_config=...)`
 - `update_service(name_or_id, image)` — if an image is provided, resolves and deploys that requested image; otherwise calls `svc.update(force_update=True)`
@@ -46,4 +48,5 @@ Methods:
 ### Logging
 - Added `logging.info` to all backend functions to trace activities, including digest in force-pull update logs.
 - Registry digest lookup has a 30-second subprocess timeout and logs CLI failures without exposing them in API responses.
-
+- Stack deployment CLI calls have a 120-second timeout and always remove their temporary compose file.
+- Flask error handlers return JSON responses for validation, missing Docker resources, daemon failures, and unexpected server errors. `GET /healthz` calls `client.ping()` so the container health check verifies Docker connectivity.

@@ -11,6 +11,7 @@ what response can be expected.
 - Prepare for a multi-node docker swarm environment
 - All responses are in JSON format
 - Container respects TZ environment variable
+- The container is served by Gunicorn (two workers, four threads per worker, 60-second worker timeout).
 - **Validation**: JSON operation bodies and compose YAML should be validated before invoking Docker.
 - **Long-running operations**: Consider asynchronous job status tracking for `deploy` operations.
 
@@ -20,6 +21,8 @@ All error responses will follow this format:
 ```json
 {"status": "error", "message": "Reason for failure"}
 ```
+
+Malformed request bodies return `400`; invalid field values return `422`; missing Docker resources return `404`; Docker daemon operation failures return `502`; and an unavailable Docker daemon returns `503`.
 
 ### Replica structure
 
@@ -33,6 +36,8 @@ All endpoints return replicas as:
 - **Stacks are label-based**: `com.docker.stack.namespace` label on each service.
 - **Image updates are digest-pinned**: the Docker CLI resolves the requested tag to its remote registry manifest digest; the service is updated to `image@sha256:...`. Local Docker image IDs are not used as registry digests.
 - **Node hostname resolution**: use node names instead of ID-s
+- **Node lookup efficiency**: service and task listing fetches swarm nodes once per request and resolves task node IDs from that map.
+- **Health check**: `GET /healthz` verifies connectivity to the Docker daemon and returns `{"status": "ok"}`.
 - **Task timestamp**: `task["Status"]["Timestamp"]` — ISO8601 string, included as-is.
 
 ---
@@ -42,6 +47,7 @@ All endpoints return replicas as:
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/` | Serves `static/index.html` |
+| GET | `/healthz` | Verifies Docker daemon connectivity |
 | GET | `/stack` | List all stacks |
 | GET | `/stack/{name}` | List services in a stack |
 | DELETE | `/stack/{name}` | Delete a stack |

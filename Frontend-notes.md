@@ -1,5 +1,7 @@
 # Frontend Development Notes
 
+The frontend source file is `src/index.html`; its feature documentation is maintained in the repository-root `Frontend.md`.
+
 - **Goal**: Implement a responsive, single-file Vue/Bootstrap SPA.
 - **State Management**: Use Vue's reactive data to manage modal state and list refreshes.
 - **Error Handling**: Display API errors (received in `{"status": "error", "message": "..."}` format) via a five-second visible status notification.

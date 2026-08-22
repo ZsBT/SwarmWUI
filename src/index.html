@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -59,7 +60,7 @@
     <div v-if="activeTab === 'nodes'">
         <h3>Nodes</h3>
         <table class="table table-bordered">
-            <thead><tr><th><button class="btn btn-link p-0 sort-button" @click="setSort('nodeSort', 'hostname')">Hostname {{ sortIndicator(nodeSort, 'hostname') }}</button></th><th>Labels</th><th><button class="btn btn-link p-0 sort-button" @click="setSort('nodeSort', 'status')">Status {{ sortIndicator(nodeSort, 'status') }}</button></th><th><button class="btn btn-link p-0 sort-button" @click="setSort('nodeSort', 'availability')">Availability {{ sortIndicator(nodeSort, 'availability') }}</button></th><th class="text-nowrap">Actions</th></tr></thead>
+            <thead><tr><th><button class="btn btn-link p-0 sort-button" @click="setSort('nodeSort', 'hostname')">Hostname {{ sortIndicator(nodeSort, 'hostname') }}</button></th><th>Labels</th><th><button class="btn btn-link p-0 sort-button" @click="setSort('nodeSort', 'status')">Status {{ sortIndicator(nodeSort, 'status') }}</button></th><th class="text-nowrap">Availability</th></tr></thead>
             <tbody>
                 <tr v-for="n in sortedNodes" :key="n.id" :class="{'green-row': n.availability === 'active', 'bg-warning': n.availability === 'pause', 'red-row': n.availability === 'drain'}">
                     <td>{{ n.hostname }}</td>
@@ -74,7 +75,6 @@
                         </div>
                     </td>
                     <td>{{ n.status }}</td>
-                    <td>{{ n.availability }}</td>
                     <td class="text-nowrap">
                         <select class="form-select form-select-sm" @change="updateNodeAvailability(n.id, $event.target.value)">
                             <option value="active" :selected="n.availability === 'active'">Active</option>

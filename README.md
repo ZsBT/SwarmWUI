@@ -10,7 +10,7 @@ services via a responsive web user interface.
 A REST API backend exposing Docker Swarm management endpoints.
 Communicates with the Docker daemon via `/var/run/docker.sock`.
 
-The frontend is a single-page Vue + Bootstrap HTML file with JS and CSS.
+The application source is kept in `src/`: `src/backend.py` provides the Flask API and `src/index.html` is the single-page Vue + Bootstrap frontend. Project documentation remains at the repository root.
 
 The active frontend tab is refreshed on load, when selected, and every minute while
 auto-refresh is enabled. Tables can be sorted by their primary operational fields.

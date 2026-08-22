@@ -16,11 +16,11 @@ LABEL description="Docker Swarm management UI"
 WORKDIR /app
 
 # Copy requirements and install dependencies
-RUN pip install --no-cache-dir docker flask flasgger pyyaml
+RUN pip install --no-cache-dir docker flask flasgger gunicorn pyyaml
 
 # Copy backend code and frontend static file
-COPY backend.py .
-COPY index.html ./static/index.html
+COPY src/backend.py .
+COPY src/index.html ./static/index.html
 
 # Expose port
 EXPOSE 5000
@@ -30,10 +30,9 @@ ENV TZ=Europe/Amsterdam
 
 # Add a healthcheck
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-  CMD curl -f http://localhost:5000/ || exit 1
+  CMD curl -f http://localhost:5000/healthz || exit 1
 
 # Run the backend application
-CMD ["python", "backend.py"]
+CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "2", "--threads", "4", "--timeout", "60", "backend:app"]
 
 # docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -p 5000:5000 swarmpy
-
