@@ -118,7 +118,7 @@
                     <td>{{ s.name }}</td>
                     <td :title="s.image_digest">{{ s.image.split('@')[0] }}</td>
                     <td>
-                        <input v-if="s.mode === 'Replicated'" type="number" class="form-control form-control-sm d-inline-block w-50" :value="s.replicas.desired" @change="scaleService(s.name, $event.target.value)">
+                        <input v-if="s.mode === 'Replicated'" type="number" min="0" class="form-control form-control-sm d-inline-block w-50" :value="s.replicas.desired" @change="scaleService(s.name, $event.target.value)">
                         <span v-else>{{ s.replicas.desired }}</span>
                         / {{ s.replicas.running }}
                     </td>

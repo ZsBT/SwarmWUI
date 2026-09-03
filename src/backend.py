@@ -396,6 +396,8 @@ def scale_service(name_or_id, num):
       200:
         description: Success
     """
+    if num < 0:
+        raise ApiError(422, "replica count must be non-negative")
     ServiceClass.scale_service(name_or_id, num)
     return jsonify({"status": "success"})
 
