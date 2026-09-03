@@ -50,3 +50,4 @@ Methods:
 - Registry digest lookup has a 30-second subprocess timeout and logs CLI failures without exposing them in API responses.
 - Stack deployment CLI calls have a 120-second timeout and always remove their temporary compose file.
 - Flask error handlers return JSON responses for validation, missing Docker resources, daemon failures, and unexpected server errors. `GET /healthz` calls `client.ping()` so the container health check verifies Docker connectivity.
+- Docker client initialization checks for `/var/run/docker.sock` and catches connection failures. The container preflights the backend in its main shell process, which exits with status code `7` instead of allowing Gunicorn worker-import handling to obscure the startup failure.

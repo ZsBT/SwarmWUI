@@ -34,6 +34,6 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
   CMD curl -f http://localhost:5000/healthz || exit 1
 
 # Run the backend application
-CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "2", "--threads", "4", "--timeout", "60", "backend:app"]
+CMD ["sh", "-c", "python -c 'import backend' && exec gunicorn --bind 0.0.0.0:5000 --workers 2 --threads 4 --timeout 60 backend:app"]
 
 # docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -p 5000:5000 swarmpy

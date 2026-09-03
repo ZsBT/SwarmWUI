@@ -19,8 +19,24 @@ swagger = Swagger(app)
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+def create_docker_client():
+    """Create the Docker client or terminate cleanly when Swarm is unavailable."""
+    socket_path = '/var/run/docker.sock'
+    if not os.path.exists(socket_path):
+        logger.error("Docker socket %s does not exist; cannot connect to Swarm", socket_path)
+        return None
+
+    try:
+        return docker.from_env()
+    except (docker.errors.DockerException, OSError) as error:
+        logger.error("Unable to connect to Docker daemon through %s: %s", socket_path, error)
+        return None
+
+
 # Assumes /var/run/docker.sock is mounted
-client = docker.from_env()
+client = create_docker_client()
+if client is None:
+    raise SystemExit(7)
 
 
 class ApiError(Exception):
@@ -634,5 +650,9 @@ def healthz():
     client.ping()
     return jsonify({"status": "ok"})
 
-if __name__ == '__main__':
+def main():
     app.run(host='0.0.0.0', port=5000)
+
+
+if __name__ == '__main__':
+    main()
