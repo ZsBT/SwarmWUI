@@ -81,13 +81,76 @@ def optional_json_body():
 
 class ServiceClass:
     @staticmethod
+    def _global_service_node_count(service, nodes):
+        """Count active nodes eligible for a global service."""
+        placement = (
+            service.attrs.get('Spec', {})
+            .get('TaskTemplate', {})
+            .get('Placement', {})
+        )
+        constraints = placement.get('Constraints', []) or []
+        eligible = 0
+
+        for node in nodes:
+            spec = node.attrs.get('Spec', {})
+            if spec.get('Availability') != 'active':
+                continue
+
+            description = node.attrs.get('Description', {})
+            engine = description.get('Engine', {})
+            node_labels = spec.get('Labels', {}) or {}
+            engine_labels = engine.get('EngineLabels', {}) or {}
+            matches = True
+
+            for constraint in constraints:
+                parts = constraint.replace(' ', '').split('==', 1)
+                operator = '=='
+                if len(parts) != 2:
+                    parts = constraint.replace(' ', '').split('!=', 1)
+                    operator = '!='
+                if len(parts) != 2:
+                    continue
+
+                key, expected = parts
+                if key == 'node.role':
+                    actual = spec.get('Role')
+                elif key == 'node.hostname':
+                    actual = description.get('Hostname')
+                elif key.startswith('node.labels.'):
+                    actual = node_labels.get(key.removeprefix('node.labels.'))
+                elif key.startswith('engine.labels.'):
+                    actual = engine_labels.get(key.removeprefix('engine.labels.'))
+                else:
+                    continue
+
+                matches &= (
+                    str(actual) == expected if operator == '=='
+                    else str(actual) != expected
+                )
+                if not matches:
+                    break
+
+            if matches:
+                eligible += 1
+
+        return eligible
+
+    @staticmethod
     def list_services():
         logger.debug("Listing all services")
-        node_hostnames_by_id = node_hostname_map()
+        nodes = client.nodes.list()
+        node_hostnames_by_id = {
+            node.id: node.attrs.get('Description', {}).get('Hostname', node.id)
+            for node in nodes
+        }
         result = []
         for svc in client.services.list():
             mode = svc.attrs.get('Spec', {}).get('Mode', {})
-            desired = mode['Replicated'].get('Replicas', 0) if 'Replicated' in mode else len(node_hostnames_by_id)
+            desired = (
+                mode['Replicated'].get('Replicas', 0)
+                if 'Replicated' in mode
+                else ServiceClass._global_service_node_count(svc, nodes)
+            )
             running_tasks = [task for task in svc.tasks() if task.get('Status', {}).get('State') == 'running']
             task_hostnames = {
                 node_hostnames_by_id[task['NodeID']]
@@ -189,13 +252,19 @@ class NodeClass:
     @staticmethod
     def list_nodes():
         logger.debug("Listing all nodes")
-        return [{
-            "id": node.id,
-            "hostname": node.attrs['Description']['Hostname'],
-            "status": node.attrs['Status']['State'],
-            "availability": node.attrs['Spec']['Availability'],
-            "labels": node.attrs['Spec'].get('Labels', {})
-        } for node in client.nodes.list()]
+        result = []
+        for node in client.nodes.list():
+            description = node.attrs.get('Description', {})
+            status = node.attrs.get('Status', {})
+            spec = node.attrs.get('Spec', {})
+            result.append({
+                "id": node.id,
+                "hostname": description.get('Hostname', node.id),
+                "status": status.get('State', 'unknown'),
+                "availability": spec.get('Availability', 'unknown'),
+                "labels": spec.get('Labels', {}) or {}
+            })
+        return result
 
     @staticmethod
     def update_node(name_or_id, availability):
