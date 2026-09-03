@@ -279,10 +279,12 @@
                     this.startRefreshInterval();
                 } else {
                     clearInterval(this.refreshInterval);
+                    this.refreshInterval = null;
                 }
             },
             startRefreshInterval() {
-                this.refreshInterval = setInterval(this.fetchData, 60000);
+                clearInterval(this.refreshInterval);
+                this.refreshInterval = setInterval(() => this.fetchData(), 60000);
             },
             async fetchData() {
                 const endpointByTab = {
