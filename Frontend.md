@@ -28,7 +28,7 @@
 - show the name and docker image
 - upon click, task modal shows up for the service
 - feature to scale the service (change desired number of replicas)
-- feature to force update the service
+- feature to force-pull the latest image digest and redeploy the service (via `POST /service/{name}/pull`)
 - feature to rollback the service
 
 ### Task modal

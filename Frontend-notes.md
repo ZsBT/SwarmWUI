@@ -9,7 +9,7 @@ The frontend source file is `src/index.html`; its feature documentation is maint
 - **UX**: Ensure all buttons have tooltips and loading states are indicated during backend requests.
 - **Bug Fixes**: Added `Content-Type: text/plain` header to stack deployment request to fix empty file issue.
 - **Features**:
-    - Added "Force Update" button to service table to trigger a `POST /service/{name}/update` without an image body.
+    - Added "Force Update" button to service table to trigger a `POST /service/{name}/pull` (force-pull latest registry manifest digest and redeploy). Previously used `POST /service/{name}/update` with an empty body.
     - Added a footer with links to Swagger API documentation and the project repository.
     - Added support for Node Labels: backend now supports listing labels, adding, and deleting labels. Frontend needs to be updated to expose this functionality.
     - Prevented `Actions` column from wrapping in all tables by adding `text-nowrap` Bootstrap class.

@@ -237,7 +237,25 @@ class ServiceClass:
                 check=True,
                 timeout=30,
             )
-            digest = json.loads(result.stdout).get("Descriptor", {}).get("digest")
+            parsed = json.loads(result.stdout)
+            if isinstance(parsed, list):
+                if not parsed:
+                    logger.error("Registry did not return a manifest digest for image %s", image)
+                    raise ApiError(502, "Registry did not return a manifest digest")
+                first = parsed[0] if isinstance(parsed[0], dict) else {}
+                digest = first.get("Descriptor", {}).get("digest")
+                if not digest:
+                    # fallback: search any entry for a digest
+                    for entry in parsed:
+                        if isinstance(entry, dict):
+                            candidate = entry.get("Descriptor", {}).get("digest") or entry.get("digest")
+                            if candidate:
+                                digest = candidate
+                                break
+            elif isinstance(parsed, dict):
+                digest = parsed.get("Descriptor", {}).get("digest") or parsed.get("digest")
+            else:
+                digest = None
             if not digest or not digest.startswith("sha256:"):
                 logger.error("Registry did not return a manifest digest for image %s", image)
                 raise ApiError(502, "Registry did not return a manifest digest")

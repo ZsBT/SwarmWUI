@@ -366,7 +366,7 @@
             },
             forceUpdateService(name) {
                 if(confirm('Force update service ' + name + '?')) {
-                    axios.post(this.path('service', name, 'update'), {})
+                    axios.post(this.path('service', name, 'pull'), {})
                         .then(() => { this.showNotification('Service update started'); this.fetchData(); })
                         .catch(error => this.showError(error));
                 }
