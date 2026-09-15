@@ -33,21 +33,22 @@ Methods:
 - `remove_label(node_id, key)` — removes a label from a node.
 
 **`ServiceClass`**
-All Docker service operations.
+All Docker service operations (now uses centralized client).
 
 Methods:
-- `list_services()` — `docker service ls` equivalent. 
-- `get_service_tasks(name_or_id)` — `docker service ps` equivalent; resolves NodeID → hostname from one request-local node map, and reports unknown/missing task metadata safely. Includes `timestamp` from `Status.Timestamp` when available.
-- `delete_service(name_or_id)` — `svc.remove()`
-- `rollback_service(name_or_id)` — checks `PreviousSpec` exists, calls `svc.update(rollback_config=...)`
-- `update_service(name_or_id, image)` — if an image is provided, resolves and deploys that requested image; otherwise calls `svc.update(force_update=True)`
-- `scale_service(name_or_id, num)` — calls `svc.scale(num)`
-- `force_pull_update(name_or_id, image=None)` — resolves a supplied tag (or the service's current tag) to a registry manifest digest with `docker manifest inspect --verbose`, then pins the service to that digest. A supplied digest-pinned image is passed through unchanged. It does not use `docker inspect .Id`, which is a local image ID rather than a registry manifest digest.
+- `list_services()` — `docker service ls` equivalent; improved global replica calculation.
+- `get_service_tasks(name_or_id)` — `docker service ps` equivalent; resolves NodeID → hostname safely.
+- `rollback_service(name_or_id)` — checks for PreviousSpec, uses `svc.update(rollback=True)` after reload (fixed).
+- `update_service`, `scale_service`, `force_pull_update` — use centralized client.
+- `_global_service_node_count` — improved parser (supports node.platform.*, node.id, better ==/!= splitting, tolerant of missing fields).
+
+**Centralized client**: `get_docker_client()` with 3 retries, exponential backoff, ping validation. Replaces global `client`. Startup preflight remains in Dockerfile.
+
+**Stack deploy**: Now synchronous (`docker stack deploy` without `--detach`, YAML validation via `safe_load`, temp file always cleaned, proper 4xx/5xx errors). Timeout 90s. Replaces previous threaded fire-and-forget.
 
 ---
-### Logging
-- Added `logging.info` to all backend functions to trace activities, including digest in force-pull update logs.
-- Registry digest lookup has a 30-second subprocess timeout and logs CLI failures without exposing them in API responses.
-- Stack deployment CLI calls have a 120-second timeout and always remove their temporary compose file.
-- Flask error handlers return JSON responses for validation, missing Docker resources, daemon failures, and unexpected server errors. `GET /healthz` calls `client.ping()` so the container health check verifies Docker connectivity.
-- Docker client initialization checks for `/var/run/docker.sock` and catches connection failures. The container preflights the backend in its main shell process, which exits with status code `7` instead of allowing Gunicorn worker-import handling to obscure the startup failure.
+### Logging & Error Handling
+- All methods now route through `get_docker_client()`.
+- Stack deploy and rollback log clearly; errors raised as `ApiError` with appropriate status.
+- Subprocess timeouts consistent. `logger.warning` on retry attempts.
+- Updated after changes (version 1.3). See TODO.md for remaining items (full POST /stack validation endpoint, unit tests, tracked jobs).

@@ -35,10 +35,12 @@ All endpoints return replicas as:
 
 - **Stacks are label-based**: `com.docker.stack.namespace` label on each service.
 - **Image updates are digest-pinned**: the Docker CLI resolves the requested tag to its remote registry manifest digest; the service is updated to `image@sha256:...`. Local Docker image IDs are not used as registry digests.
-- **Node hostname resolution**: use node names instead of ID-s
+- **Node hostname resolution**: uses node names instead of IDs.
 - **Node lookup efficiency**: service and task listing fetches swarm nodes once per request and resolves task node IDs from that map.
+- **Centralized Docker client**: `get_docker_client()` with retries and ping validation on all operations.
 - **Health check**: `GET /healthz` verifies connectivity to the Docker daemon and returns `{"status": "ok"}`.
 - **Task timestamp**: `task["Status"]["Timestamp"]` — ISO8601 string, included as-is.
+- **Stack deploy**: synchronous (blocks until complete or errors); basic YAML + name validation.
 
 ---
 
@@ -86,8 +88,9 @@ Response: `{"status": "success"}`
 
 ### GET /service/{name_or_id}
 ```json
-[{"id": "task1", "node": "worker1", "status": "running", "timestamp": "2026-08-05T..."}]
+[{"id": "task1", "node": "worker1", "status": "running", "timestamp": "2026-08-05T...", "message": "started"}]
 ```
+`message` is `Status.Message` (or `Status.Err`) — failure/rejection reason, e.g. `task: non-zero exit (137)` or placement `no suitable node`.
 
 ### DELETE /service/{name_or_id}
 Response: `{"status": "success"}`

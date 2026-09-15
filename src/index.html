@@ -136,7 +136,7 @@
 
     <!-- Task Modal -->
     <div class="modal fade" id="taskModal" tabindex="-1">
-        <div class="modal-dialog">
+        <div class="modal-dialog modal-lg">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">Tasks: {{ selectedServiceName }}</h5>
@@ -144,12 +144,13 @@
                 </div>
                 <div class="modal-body">
                     <table class="table">
-                        <thead><tr><th>Node</th><th>Status</th><th>Timestamp</th></tr></thead>
+                        <thead><tr><th>Node</th><th>Status</th><th>Timestamp</th><th>Message</th></tr></thead>
                         <tbody>
                             <tr v-for="t in tasks" :key="t.id">
                                 <td>{{ t.node }}</td>
                                 <td>{{ t.status }}</td>
                                 <td>{{ new Date(t.timestamp).toLocaleString() }}</td>
+                                <td :title="t.message" style="max-width: 28rem; word-break: break-word;">{{ t.message }}</td>
                             </tr>
                         </tbody>
                     </table>

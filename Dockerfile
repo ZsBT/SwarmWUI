@@ -9,8 +9,8 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Set labels for better maintainability
-LABEL maintainer="SwarmWUI Team"
-LABEL version="1.0"
+LABEL maintainer="github/ZsBT"
+LABEL version="1.3"
 LABEL description="Docker Swarm management UI"
 
 # Set working directory
@@ -29,11 +29,11 @@ EXPOSE 5000
 # Set environment variable defaults
 ENV TZ=Europe/Amsterdam
 
-# Add a healthcheck
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-  CMD curl -f http://localhost:5000/healthz || exit 1
+  CMD curl -f -H "Accept: application/json" http://localhost:5000/healthz || exit 1
 
 # Run the backend application
 CMD ["sh", "-c", "python -c 'import backend' && exec gunicorn --bind 0.0.0.0:5000 --workers 2 --threads 4 --timeout 60 backend:app"]
 
+# docker build --progress=plain -t swarmpy .
 # docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -p 5000:5000 swarmpy

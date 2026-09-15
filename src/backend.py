@@ -1,12 +1,11 @@
 import os
-
 import json
 import logging
+import time
 import docker
 import subprocess
 import yaml
 import tempfile
-import threading
 from flask import Flask, jsonify, request
 from flasgger import Swagger
 from werkzeug.exceptions import HTTPException
@@ -19,24 +18,37 @@ swagger = Swagger(app)
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-def create_docker_client():
-    """Create the Docker client or terminate cleanly when Swarm is unavailable."""
+def get_client(max_retries=3):
+    """Return Docker client with retries. Centralizes creation and connection check."""
     socket_path = '/var/run/docker.sock'
-    if not os.path.exists(socket_path):
-        logger.error("Docker socket %s does not exist; cannot connect to Swarm", socket_path)
-        return None
+    for attempt in range(max_retries):
+        if not os.path.exists(socket_path):
+            if attempt == max_retries - 1:
+                logger.error("Docker socket %s does not exist", socket_path)
+                raise ApiError(503, "Docker socket unavailable")
+            time.sleep(1)
+            continue
 
-    try:
-        return docker.from_env()
-    except (docker.errors.DockerException, OSError) as error:
-        logger.error("Unable to connect to Docker daemon through %s: %s", socket_path, error)
-        return None
+        try:
+            client = docker.from_env()
+            client.ping()
+            return client
+        except (docker.errors.DockerException, OSError) as error:
+            logger.warning("Docker connection attempt %d/%d failed: %s", attempt + 1, max_retries, error)
+            if attempt == max_retries - 1:
+                logger.error("Unable to connect to Docker daemon after retries")
+                raise ApiError(503, "Docker daemon unavailable") from error
+            time.sleep(2 ** attempt)
+    raise ApiError(503, "Docker daemon unavailable")
 
 
-# Assumes /var/run/docker.sock is mounted
-client = create_docker_client()
-if client is None:
-    raise SystemExit(7)
+# Global client with lazy retry on first use (startup preflight still in Dockerfile)
+_client = None
+def get_docker_client():
+    global _client
+    if _client is None or not _client.ping():
+        _client = get_client()
+    return _client
 
 
 class ApiError(Exception):
@@ -46,8 +58,10 @@ class ApiError(Exception):
         super().__init__(message)
 
 
-def node_hostname_map():
+def node_hostname_map(client=None):
     """Fetch swarm nodes once and return a NodeID-to-hostname map."""
+    if client is None:
+        client = get_docker_client()
     return {
         node.id: node.attrs.get('Description', {}).get('Hostname', node.id)
         for node in client.nodes.list()
@@ -98,7 +112,10 @@ def optional_json_body():
 class ServiceClass:
     @staticmethod
     def _global_service_node_count(service, nodes):
-        """Count active nodes eligible for a global service."""
+        """Improved count of active nodes eligible for global service.
+        Better constraint parser supporting ==/!=, node.role/hostname/labels,
+        engine.labels, node.platform.os/arch, node.id. Tolerant of missing fields.
+        """
         placement = (
             service.attrs.get('Spec', {})
             .get('TaskTemplate', {})
@@ -114,35 +131,50 @@ class ServiceClass:
 
             description = node.attrs.get('Description', {})
             engine = description.get('Engine', {})
+            platform = description.get('Platform', {})
             node_labels = spec.get('Labels', {}) or {}
             engine_labels = engine.get('EngineLabels', {}) or {}
             matches = True
 
             for constraint in constraints:
-                parts = constraint.replace(' ', '').split('==', 1)
-                operator = '=='
-                if len(parts) != 2:
-                    parts = constraint.replace(' ', '').split('!=', 1)
+                # Robust split on == or != (preserve spaces for values with spaces)
+                if '==' in constraint:
+                    key, expected = [x.strip() for x in constraint.split('==', 1)]
+                    operator = '=='
+                elif '!=' in constraint:
+                    key, expected = [x.strip() for x in constraint.split('!=', 1)]
                     operator = '!='
-                if len(parts) != 2:
+                else:
                     continue
 
-                key, expected = parts
                 if key == 'node.role':
                     actual = spec.get('Role')
                 elif key == 'node.hostname':
                     actual = description.get('Hostname')
+                elif key == 'node.id':
+                    actual = node.id
                 elif key.startswith('node.labels.'):
-                    actual = node_labels.get(key.removeprefix('node.labels.'))
+                    label_key = key.removeprefix('node.labels.')
+                    actual = node_labels.get(label_key)
                 elif key.startswith('engine.labels.'):
-                    actual = engine_labels.get(key.removeprefix('engine.labels.'))
+                    label_key = key.removeprefix('engine.labels.')
+                    actual = engine_labels.get(label_key)
+                elif key.startswith('node.platform.'):
+                    pkey = key.removeprefix('node.platform.')
+                    actual = platform.get(pkey.upper() if pkey in ('os', 'arch') else pkey)
                 else:
                     continue
 
-                matches &= (
-                    str(actual) == expected if operator == '=='
-                    else str(actual) != expected
-                )
+                if actual is None:
+                    matches = False
+                    break
+
+                actual_str = str(actual).strip()
+                expected_str = expected.strip()
+                if operator == '==':
+                    matches = matches and (actual_str == expected_str)
+                else:
+                    matches = matches and (actual_str != expected_str)
                 if not matches:
                     break
 
@@ -154,24 +186,24 @@ class ServiceClass:
     @staticmethod
     def list_services():
         logger.debug("Listing all services")
+        client = get_docker_client()
         nodes = client.nodes.list()
-        node_hostnames_by_id = {
-            node.id: node.attrs.get('Description', {}).get('Hostname', node.id)
-            for node in nodes
-        }
+        node_hostnames_by_id = node_hostname_map(client)
         result = []
         for svc in client.services.list():
             mode = svc.attrs.get('Spec', {}).get('Mode', {})
             desired = (
-                mode['Replicated'].get('Replicas', 0)
+                mode.get('Replicated', {}).get('Replicas', 0)
                 if 'Replicated' in mode
                 else ServiceClass._global_service_node_count(svc, nodes)
             )
-            running_tasks = [task for task in svc.tasks() if task.get('Status', {}).get('State') == 'running']
+            running_tasks = [
+                task for task in svc.tasks()
+                if task.get('Status', {}).get('State') == 'running'
+            ]
             task_hostnames = {
-                node_hostnames_by_id[task['NodeID']]
+                node_hostnames_by_id.get(task.get('NodeID'), 'unknown')
                 for task in running_tasks
-                if task.get('NodeID') in node_hostnames_by_id
             }
             image_ref = svc.attrs.get('Spec', {}).get('TaskTemplate', {}).get('ContainerSpec', {}).get('Image', '')
             result.append({
@@ -187,31 +219,82 @@ class ServiceClass:
     @staticmethod
     def get_service_tasks(name_or_id):
         logger.debug(f"Getting tasks for service: {name_or_id}")
+        client = get_docker_client()
         svc = client.services.get(name_or_id)
-        node_hostnames_by_id = node_hostname_map()
+        node_hostnames_by_id = node_hostname_map(client)
         result = [{
             "id": task['ID'],
             "node": node_hostnames_by_id.get(task.get('NodeID'), 'unknown'),
             "status": task.get('Status', {}).get('State', 'unknown'),
-            "timestamp": task.get('Status', {}).get('Timestamp', '')
+            "timestamp": task.get('Status', {}).get('Timestamp', ''),
+            "message": (task.get('Status', {}).get('Message', '') or task.get('Status', {}).get('Err', '') or '').strip()
         } for task in svc.tasks()]
         return sorted(result, key=lambda task: task['timestamp'], reverse=True)
 
     @staticmethod
     def delete_service(name_or_id):
         logger.info(f"Deleting service: {name_or_id}")
+        client = get_docker_client()
         client.services.get(name_or_id).remove()
         return True
 
     @staticmethod
     def rollback_service(name_or_id):
         logger.info(f"Rolling back service: {name_or_id}")
+        client = get_docker_client()
         svc = client.services.get(name_or_id)
-        svc.update(rollback='previous')
-        return True
+        if 'PreviousSpec' not in svc.attrs:
+            raise ApiError(422, "No previous specification to rollback to")
+        # Per v1.56.yaml POST /services/{id}/update:
+        # - query `version` required, `rollback=previous` triggers server-side
+        #   rollback; `body` is required true ServiceSpec but is ignored when
+        #   rollback=previous (v1.56.yaml:13220). An empty/incomplete body
+        #   causes 400 "mismatched Runtime and *Spec fields", so send
+        #   PreviousSpec as a valid ServiceSpec. SDK high-level
+        #   Service.update() only exposes rollback_config, not the rollback
+        #   query, so use low-level API with PreviousSpec JSON.
+        version = svc.attrs.get('Version', {}).get('Index', svc.version)
+        prev_spec = svc.attrs['PreviousSpec']
+        try:
+            url = client.api._url('/services/{0}/update', svc.id)
+            # Body must be valid ServiceSpec (PreviousSpec) per spec required:true
+            resp = client.api._post(
+                url,
+                params={'version': version, 'rollback': 'previous'},
+                data=json.dumps(prev_spec),
+                headers={'Content-Type': 'application/json'}
+            )
+            client.api._raise_for_status(resp)
+            logger.info("Rollback succeeded for %s via SDK", name_or_id)
+            return True
+        except Exception as err:
+            # Docker daemon may return 400/500 for missing PreviousSpec or
+            # internal error; map known "no previous spec" to 422
+            msg = ""
+            try:
+                # Try to extract daemon message from APIError if available
+                if hasattr(err, 'explanation'):
+                    msg = str(err.explanation)
+                elif hasattr(err, 'response') and err.response is not None:
+                    try:
+                        msg = err.response.text
+                    except Exception:
+                        msg = str(err)
+                else:
+                    msg = str(err)
+                # Also include stderr if it was a CalledProcessError fallback (not used now)
+                stderr = getattr(err, 'stderr', '') or ""
+                msg = (msg + " " + stderr).lower()
+            except Exception:
+                msg = str(err).lower()
+            logger.error("Rollback failed for %s: %s", name_or_id, err)
+            if "no previous" in msg or "previous spec" in msg:
+                raise ApiError(422, "No previous specification to rollback to") from err
+            raise ApiError(502, "Docker daemon rejected rollback request") from err
 
     @staticmethod
     def update_service(name_or_id, image=None):
+        client = get_docker_client()
         svc = client.services.get(name_or_id)
         if image:
             logger.info(f"Updating service {name_or_id} with image {image}")
@@ -223,6 +306,7 @@ class ServiceClass:
     @staticmethod
     def scale_service(name_or_id, num):
         logger.info(f"Scaling service: {name_or_id} to {num} replicas")
+        client = get_docker_client()
         client.services.get(name_or_id).scale(num)
         return True
 
@@ -268,6 +352,7 @@ class ServiceClass:
     @staticmethod
     def force_pull_update(name_or_id, image=None):
         logger.info(f"Force pulling update for service: {name_or_id}")
+        client = get_docker_client()
         svc = client.services.get(name_or_id)
         current_image = svc.attrs.get('Spec', {}).get('TaskTemplate', {}).get('ContainerSpec', {}).get('Image', '')
         if image and "@" in image:
@@ -286,6 +371,7 @@ class NodeClass:
     @staticmethod
     def list_nodes():
         logger.debug("Listing all nodes")
+        client = get_docker_client()
         result = []
         for node in client.nodes.list():
             description = node.attrs.get('Description', {})
@@ -303,6 +389,7 @@ class NodeClass:
     @staticmethod
     def update_node(name_or_id, availability):
         logger.info(f"Updating node {name_or_id} to {availability}")
+        client = get_docker_client()
         node = client.nodes.get(name_or_id)
         node.update(node_spec={
             "Role": node.attrs['Spec']['Role'],
@@ -314,6 +401,7 @@ class NodeClass:
     @staticmethod
     def add_label(node_id, key, value):
         logger.info(f"Adding label {key}={value} to node {node_id}")
+        client = get_docker_client()
         node = client.nodes.get(node_id)
         labels = node.attrs.get('Spec', {}).get('Labels', {}).copy()
         labels[key] = value
@@ -327,6 +415,7 @@ class NodeClass:
     @staticmethod
     def remove_label(node_id, key):
         logger.info(f"Removing label {key} from node {node_id}")
+        client = get_docker_client()
         node = client.nodes.get(node_id)
         labels = node.attrs.get('Spec', {}).get('Labels', {}).copy()
         if key in labels:
@@ -342,6 +431,7 @@ class StackClass:
     @staticmethod
     def list_stacks():
         logger.debug("Listing all stacks")
+        client = get_docker_client()
         # Aggregates services by namespace label
         stacks = {}
         for svc in client.services.list():
@@ -354,44 +444,55 @@ class StackClass:
     @staticmethod
     def delete_stack(name):
         logger.info(f"Deleting stack: {name}")
+        client = get_docker_client()
         # Removes all services in the namespace
         for svc in client.services.list(filters={'label': f'com.docker.stack.namespace={name}'}):
             svc.remove()
         return True
 
     @staticmethod
-    def _async_deploy(name, compose_yaml):
+    def deploy_stack(name, compose_yaml):
+        """Synchronous stack deploy (replaces fire-and-forget). Validates YAML, uses timeout,
+        cleans up temp file, raises ApiError on failure. Fulfills TODO item.
+        """
+        if not name or not isinstance(name, str) or not name.replace('-', '').replace('_', '').isalnum():
+            raise ApiError(422, "Invalid stack name")
         logger.info(f"Deploying stack: {name}")
+
+        client = get_docker_client()  # ensure connected
         tmp_path = None
         try:
+            # Basic YAML validation
+            try:
+                yaml.safe_load(compose_yaml)
+            except yaml.YAMLError as e:
+                raise ApiError(400, f"Invalid compose YAML: {e}") from e
+
             with tempfile.NamedTemporaryFile(mode='w', suffix='.yml', delete=False) as tmp:
                 tmp.write(compose_yaml)
                 tmp_path = tmp.name
-            subprocess.run(
-                ["/usr/bin/docker", "stack", "deploy", "--detach=true", "-c", tmp_path, name],
+
+            result = subprocess.run(
+                ["/usr/bin/docker", "stack", "deploy", "-c", tmp_path, name],
                 capture_output=True,
                 text=True,
                 check=True,
-                timeout=120,
+                timeout=90,
             )
             logger.info(f"Stack {name} deployed successfully.")
+            return True
+        except yaml.YAMLError as e:
+            raise ApiError(400, f"Invalid compose YAML: {str(e)}") from e
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
-            stderr = getattr(e, "stderr", "") or ""
-            logger.error("Error deploying stack %s: %s %s", name, e, stderr.strip())
+            stderr = getattr(e, "stderr", "") or getattr(e, "output", "") or str(e)
+            logger.error("Error deploying stack %s: %s\n%s", name, e, stderr.strip())
+            raise ApiError(502, f"Stack deploy failed: {stderr.strip() or str(e)}") from e
         finally:
-            if tmp_path:
+            if tmp_path and os.path.exists(tmp_path):
                 try:
-                    os.remove(tmp_path)
-                except FileNotFoundError:
+                    os.unlink(tmp_path)
+                except OSError:
                     pass
-
-    @staticmethod
-    def deploy_stack(name, compose_yaml):
-        logger.info(f"Queuing deployment for stack: {name}")
-        # Fire and forget
-        thread = threading.Thread(target=StackClass._async_deploy, args=(name, compose_yaml))
-        thread.start()
-        return True
 
 @app.route('/service', methods=['GET'])
 def get_services():
@@ -643,7 +744,7 @@ def delete_stack(name):
 @app.route('/stack/<name>', methods=['POST'])
 def deploy_stack(name):
     """
-    Deploy a stack
+    Deploy a stack (now synchronous with validation)
     ---
     parameters:
       - name: name
@@ -654,6 +755,8 @@ def deploy_stack(name):
       200:
         description: Success
     """
+    if not request.data:
+        raise ApiError(400, "Empty compose YAML")
     compose_yaml = request.data.decode('utf-8')
     StackClass.deploy_stack(name, compose_yaml)
     return jsonify({"status": "success"})
@@ -665,7 +768,7 @@ def index():
 
 @app.route('/healthz', methods=['GET'])
 def healthz():
-    client.ping()
+    get_docker_client().ping()
     return jsonify({"status": "ok"})
 
 def main():

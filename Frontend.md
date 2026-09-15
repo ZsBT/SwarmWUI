@@ -33,6 +33,7 @@
 
 ### Task modal
 - shows the tasks for that service, sorted by timestamp desc by default
+- columns: Node, Status, Timestamp, Message (Status.Message/Err — failure or rejection reason, e.g. `task: non-zero exit`)
 
 ### Refresh lists in the modals
 - Only the active tab is refreshed, including after switching tabs.
