@@ -222,13 +222,34 @@ class ServiceClass:
         client = get_docker_client()
         svc = client.services.get(name_or_id)
         node_hostnames_by_id = node_hostname_map(client)
-        result = [{
-            "id": task['ID'],
-            "node": node_hostnames_by_id.get(task.get('NodeID'), 'unknown'),
-            "status": task.get('Status', {}).get('State', 'unknown'),
-            "timestamp": task.get('Status', {}).get('Timestamp', ''),
-            "message": (task.get('Status', {}).get('Message', '') or task.get('Status', {}).get('Err', '') or '').strip()
-        } for task in svc.tasks()]
+        result = []
+        for task in svc.tasks():
+            st = task.get('Status', {}) or {}
+            state = st.get('State', 'unknown')
+            msg = (st.get('Message') or '').strip()
+            err = (st.get('Err') or '').strip()
+            # v1.56 TaskStatus: State enum includes rejected/failed; Message is
+            # often generic "preparing" while Err holds the scheduler reason
+            # (e.g. "no suitable node"). Tasks are cluster-global (GET /tasks)
+            # so the reason is available even when the task was scheduled on
+            # another swarm node — we just need to surface Err.
+            if state in ('rejected', 'failed', 'orphaned') and err:
+                message = err if msg.lower() == 'preparing' or not msg or err in msg else f"{msg} — {err}"
+                # if msg is generic "preparing", prefer Err alone
+                if msg.lower() == 'preparing':
+                    message = err
+            else:
+                if msg and err and err not in msg:
+                    message = f"{msg} — {err}"
+                else:
+                    message = msg or err
+            result.append({
+                "id": task['ID'],
+                "node": node_hostnames_by_id.get(task.get('NodeID'), 'unknown'),
+                "status": state,
+                "timestamp": st.get('Timestamp', ''),
+                "message": message
+            })
         return sorted(result, key=lambda task: task['timestamp'], reverse=True)
 
     @staticmethod

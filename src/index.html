@@ -126,7 +126,7 @@
                     <td class="text-nowrap">
                         <button class="btn btn-sm btn-primary" title="View tasks" aria-label="View tasks" @click="openTasks(s.name)"><i class="bi bi-list-task"></i></button>
                         <button class="btn btn-sm btn-info" title="Rollback" @click="rollbackService(s.name)"><i class="bi bi-arrow-counterclockwise"></i></button>
-                        <button class="btn btn-sm btn-warning" title="Force Update" @click="forceUpdateService(s.name)"><i class="bi bi-arrow-repeat"></i></button>
+                        <a class="btn btn-sm btn-warning" :href="path('service', s.name, 'pull')" title="Force Update" @click.prevent="forceUpdateService(s.name)"><i class="bi bi-arrow-repeat"></i></a>
                         <button class="btn btn-sm btn-danger" title="Delete" @click="deleteService(s.name)"><i class="bi bi-trash"></i></button>
                     </td>
                 </tr>
