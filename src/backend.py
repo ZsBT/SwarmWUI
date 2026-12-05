@@ -18,6 +18,281 @@ swagger = Swagger(app)
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+# Registry authentication support: optional mount at /app/registry.json
+# Expected format is Docker config.json style:
+#   {"auths": {"my.registry.com": {"auth": "<base64 user:pass>"}, ...}}
+# or legacy {"auths": {"my.registry.com": {"username": "...", "password": "..."}}}
+REGISTRY_JSON_PATH = os.getenv("REGISTRY_JSON_PATH", "/app/registry.json")
+_REGISTRY_CLI_CONFIG_DIR = "/tmp/registry-docker-config"
+
+
+def _registry_json_path():
+    return os.getenv("REGISTRY_JSON_PATH", REGISTRY_JSON_PATH)
+
+
+def _load_registry_raw():
+    """Load raw JSON from registry json path if it exists. Returns dict or None."""
+    path = _registry_json_path()
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, "r") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            logger.warning("Registry config %s is not a JSON object", path)
+            return None
+        return data
+    except json.JSONDecodeError as e:
+        logger.warning("Registry config %s is not valid JSON: %s", path, e)
+        return None
+    except OSError as e:
+        logger.warning("Cannot read registry config %s: %s", path, e)
+        return None
+
+
+def _prepare_cli_docker_config():
+    """Ensure DOCKER_CONFIG dir contains a config.json copy of registry.json.
+
+    Docker CLI (manifest inspect, stack deploy) reads $DOCKER_CONFIG/config.json
+    or ~/.docker/config.json. Swarmpy mounts private registry creds at
+    /app/registry.json, so we mirror it to a DOCKER_CONFIG location.
+    Returns the config dir path or None.
+    """
+    raw = _load_registry_raw()
+    if raw is None:
+        return None
+    try:
+        os.makedirs(_REGISTRY_CLI_CONFIG_DIR, exist_ok=True)
+        cfg_path = os.path.join(_REGISTRY_CLI_CONFIG_DIR, "config.json")
+        # Write atomically to avoid half-written reads
+        tmp = cfg_path + ".tmp"
+        with open(tmp, "w") as out:
+            json.dump(raw, out)
+        os.replace(tmp, cfg_path)
+        return _REGISTRY_CLI_CONFIG_DIR
+    except Exception as e:
+        logger.warning("Failed to prepare CLI docker config from %s: %s", _registry_json_path(), e)
+        return None
+
+
+def _docker_cli_env():
+    """Environment for docker CLI subprocesses with registry auth if available."""
+    env = os.environ.copy()
+    cfg_dir = _prepare_cli_docker_config()
+    if cfg_dir:
+        env["DOCKER_CONFIG"] = cfg_dir
+    return env
+
+
+def _inject_registry_auth(client):
+    """Inject credentials from registry json into a docker client.
+
+    Uses docker.auth.AuthConfig tolerant parsing: invalid base64 entries are
+    skipped with a warning so one bad registry does not break the rest.
+    Merged into api_client._auth_configs so ServiceApiMixin.update_service
+    automatically sends X-Registry-Auth.
+    """
+    raw = _load_registry_raw()
+    if raw is None:
+        return
+    path = _registry_json_path()
+    # Normalize: file may be {"auths": {...}} or just a flat map of
+    # registries without the outer wrapper (be tolerant).
+    if "auths" not in raw and "credsStore" not in raw and "credHelpers" not in raw:
+        maybe = {}
+        for k, v in raw.items():
+            if isinstance(v, dict) and any(x in v for x in ("auth", "username", "password", "identitytoken", "email")):
+                maybe[k] = v
+        if maybe:
+            raw = {"auths": maybe}
+        else:
+            logger.debug("No auths section in %s", path)
+            return
+    # Collect valid auths tolerantly (skip entries with invalid base64)
+    auths_in = raw.get("auths", {}) if isinstance(raw.get("auths"), dict) else {}
+    valid_auths = {}
+    for reg, entry in list(auths_in.items()):
+        if not isinstance(entry, dict):
+            logger.warning("Ignoring non-object auth entry for %s in %s", reg, path)
+            continue
+        if "identitytoken" in entry:
+            valid_auths[reg] = {"IdentityToken": entry["identitytoken"]}
+            continue
+        if "auth" in entry:
+            auth_str = entry.get("auth") or ""
+            # auth should be base64(user:pass) without whitespace
+            cleaned = "".join(str(auth_str).split())
+            if not cleaned:
+                logger.warning("Empty auth for %s in %s", reg, path)
+                continue
+            try:
+                # Pad to multiple of 4 for tolerant decode; docker's decode_auth
+                # uses standard base64 and will error on mod-1 lengths, so we
+                # handle missing padding explicitly.
+                pad = len(cleaned) % 4
+                if pad:
+                    # Length mod 1 is never valid base64; will still fail and be skipped
+                    cleaned_padded = cleaned + ("=" * (4 - pad))
+                else:
+                    cleaned_padded = cleaned
+                # Use docker's helper to split into username/password
+                username, password = docker.auth.decode_auth(cleaned_padded)
+                valid_auths[reg] = {
+                    "username": username,
+                    "password": password,
+                    "email": entry.get("email"),
+                    "serveraddress": reg,
+                }
+            except Exception as e:
+                # If cleaned_padded still invalid (e.g. mod-1), try original
+                # without our padding to give docker's own error message
+                try:
+                    username, password = docker.auth.decode_auth(cleaned)
+                    valid_auths[reg] = {
+                        "username": username,
+                        "password": password,
+                        "email": entry.get("email"),
+                        "serveraddress": reg,
+                    }
+                except Exception as e2:
+                    logger.warning("Skipping invalid auth for %s in %s: %s", reg, path, e2)
+                    continue
+        elif "username" in entry:
+            valid_auths[reg] = {
+                "username": entry.get("username"),
+                "password": entry.get("password"),
+                "email": entry.get("email"),
+                "serveraddress": reg,
+            }
+        else:
+            logger.debug("Auth entry for %s has no auth/username, skipping", reg)
+            continue
+    if not valid_auths and not raw.get("credsStore") and not raw.get("credHelpers"):
+        logger.warning("No valid auth entries in %s", path)
+        return
+    # Build an AuthConfig from valid entries (already decoded)
+    try:
+        # Preserve credsStore/credHelpers if present
+        cfg_dict = {"auths": valid_auths}
+        if raw.get("credsStore"):
+            cfg_dict["credsStore"] = raw["credsStore"]
+        if raw.get("credHelpers"):
+            cfg_dict["credHelpers"] = raw["credHelpers"]
+        new_cfg = docker.auth.AuthConfig(cfg_dict, credstore_env=getattr(getattr(client, "api", client), "credstore_env", None))
+        # AuthConfig stores decoded entries directly; ensure 'auths' holds our dict
+        # (AuthConfig.__init__ just stores the dict as-is, no re-parse)
+        api = getattr(client, "api", client)
+        existing = getattr(api, "_auth_configs", None)
+        if existing is None or getattr(existing, "is_empty", False):
+            # Start from filesystem defaults then merge (preserves ~/.docker/config.json)
+            try:
+                default_cfg = docker.auth.load_config(credstore_env=getattr(api, "credstore_env", None))
+                if default_cfg and not default_cfg.is_empty:
+                    existing = default_cfg
+                else:
+                    existing = docker.auth.AuthConfig({}, credstore_env=getattr(api, "credstore_env", None))
+            except Exception:
+                existing = docker.auth.AuthConfig({}, credstore_env=getattr(api, "credstore_env", None))
+            api._auth_configs = existing
+        # Merge valid entries into existing
+        if "auths" not in existing:
+            existing["auths"] = {}
+        for reg, val in valid_auths.items():
+            existing["auths"][reg] = val
+            # Also store hostname variant for lookups that strip https?
+            # docker's resolve does convert_to_hostname, so store both forms helps
+            host = docker.auth.convert_to_hostname(reg)
+            if host != reg:
+                existing["auths"][host] = val
+        if cfg_dict.get("credsStore"):
+            existing["credsStore"] = cfg_dict["credsStore"]
+        if cfg_dict.get("credHelpers"):
+            ch = existing.get("credHelpers") or {}
+            ch.update(cfg_dict["credHelpers"])
+            existing["credHelpers"] = ch
+        logger.info("Loaded registry auth for %s from %s", ", ".join(sorted(valid_auths.keys())), path)
+    except Exception as e:
+        logger.warning("Failed to inject registry auth from %s: %s", path, e)
+
+
+# Patch docker auth header lookup to be tolerant of :port variants
+# e.g. auth stored for "localhost" should also match "localhost:5000"
+_original_get_config_header = docker.auth.get_config_header
+
+def _patched_get_config_header(client, registry):
+    try:
+        hdr = _original_get_config_header(client, registry)
+        if hdr:
+            return hdr
+    except Exception:
+        # Original may fail for DockerClient wrapper without _auth_configs
+        pass
+    if not registry:
+        return None
+    try:
+        # Find the AuthConfig object (client may be APIClient or DockerClient)
+        auths = None
+        for obj in (client, getattr(client, "api", None)):
+            if obj is None:
+                continue
+            cand = getattr(obj, "_auth_configs", None)
+            # cand may be a MagicMock in tests; treat MagicMock as not real
+            # Real AuthConfig has 'is_empty' property and dict behaviour
+            if cand is not None and hasattr(cand, "is_empty"):
+                # Distinguish MagicMock (which has is_empty as MagicMock) from real
+                # by checking if is_empty is a bool property vs MagicMock
+                try:
+                    is_empty_val = cand.is_empty
+                    # Real is_empty is bool
+                    if isinstance(is_empty_val, bool):
+                        if not is_empty_val:
+                            auths = cand
+                            break
+                        else:
+                            # empty but still a valid object, keep looking
+                            if auths is None:
+                                auths = cand
+                    else:
+                        # MagicMock case - ignore
+                        continue
+                except Exception:
+                    continue
+            elif isinstance(cand, dict) and cand.get("auths"):
+                auths = cand
+                break
+        if auths is None or getattr(auths, "is_empty", True):
+            return None
+        auth_dict = auths.get("auths", {}) if isinstance(auths, dict) else getattr(auths, "auths", {})
+        if ":" in registry:
+            host = registry.split(":", 1)[0]
+            for cand in (host, docker.auth.convert_to_hostname(host)):
+                cfg = auth_dict.get(cand)
+                if cfg:
+                    cfg_copy = dict(cfg)
+                    cfg_copy["serveraddress"] = registry
+                    return docker.auth.encode_header(cfg_copy)
+            reg_host = docker.auth.convert_to_hostname(host)
+            for key, cfg in auth_dict.items():
+                key_host = key.split(":", 1)[0] if ":" in key else key
+                if docker.auth.convert_to_hostname(key_host) == reg_host:
+                    cfg_copy = dict(cfg)
+                    cfg_copy["serveraddress"] = registry
+                    return docker.auth.encode_header(cfg_copy)
+        else:
+            reg_host = docker.auth.convert_to_hostname(registry)
+            for key, cfg in auth_dict.items():
+                if ":" in key:
+                    key_host = key.split(":", 1)[0]
+                    if docker.auth.convert_to_hostname(key_host) == reg_host:
+                        cfg_copy = dict(cfg)
+                        cfg_copy["serveraddress"] = registry
+                        return docker.auth.encode_header(cfg_copy)
+    except Exception as e:
+        logger.debug("Patched auth lookup fallback failed for %s: %s", registry, e)
+    return None
+
+docker.auth.get_config_header = _patched_get_config_header
+
 def get_client(max_retries=3):
     """Return Docker client with retries. Centralizes creation and connection check."""
     socket_path = '/var/run/docker.sock'
@@ -32,6 +307,11 @@ def get_client(max_retries=3):
         try:
             client = docker.from_env()
             client.ping()
+            # Inject private registry auth from /app/registry.json if present
+            try:
+                _inject_registry_auth(client)
+            except Exception as e:
+                logger.debug("Registry auth injection failed: %s", e)
             return client
         except (docker.errors.DockerException, OSError) as error:
             logger.warning("Docker connection attempt %d/%d failed: %s", attempt + 1, max_retries, error)
@@ -46,8 +326,26 @@ def get_client(max_retries=3):
 _client = None
 def get_docker_client():
     global _client
-    if _client is None or not _client.ping():
+    if _client is None:
         _client = get_client()
+        return _client
+    try:
+        if not _client.ping():
+            _client = get_client()
+            return _client
+    except Exception:
+        _client = get_client()
+        return _client
+    # Refresh auth if registry.json was mounted after startup
+    try:
+        _inject_registry_auth(_client)
+    except Exception:
+        pass
+    # Ensure CLI config is up to date for subprocesses
+    try:
+        _prepare_cli_docker_config()
+    except Exception:
+        pass
     return _client
 
 
@@ -263,6 +561,10 @@ class ServiceClass:
     def rollback_service(name_or_id):
         logger.info(f"Rolling back service: {name_or_id}")
         client = get_docker_client()
+        try:
+            _inject_registry_auth(client)
+        except Exception:
+            pass
         svc = client.services.get(name_or_id)
         if 'PreviousSpec' not in svc.attrs:
             raise ApiError(422, "No previous specification to rollback to")
@@ -278,12 +580,25 @@ class ServiceClass:
         prev_spec = svc.attrs['PreviousSpec']
         try:
             url = client.api._url('/services/{0}/update', svc.id)
+            # Include X-Registry-Auth for private registries if PreviousSpec
+            # image matches a registry in /app/registry.json
+            headers = {'Content-Type': 'application/json'}
+            try:
+                prev_image = prev_spec.get('TaskTemplate', {}).get('ContainerSpec', {}).get('Image', '')
+                if prev_image:
+                    registry, _ = docker.auth.resolve_repository_name(prev_image)
+                    hdr = docker.auth.get_config_header(client.api, registry)
+                    if hdr:
+                        # docker SDK expects base64url-encoded JSON; handle bytes/str
+                        headers['X-Registry-Auth'] = hdr.decode('utf-8') if isinstance(hdr, (bytes, bytearray)) else str(hdr)
+            except Exception:
+                pass
             # Body must be valid ServiceSpec (PreviousSpec) per spec required:true
             resp = client.api._post(
                 url,
                 params={'version': version, 'rollback': 'previous'},
                 data=json.dumps(prev_spec),
-                headers={'Content-Type': 'application/json'}
+                headers=headers
             )
             client.api._raise_for_status(resp)
             logger.info("Rollback succeeded for %s via SDK", name_or_id)
@@ -316,6 +631,10 @@ class ServiceClass:
     @staticmethod
     def update_service(name_or_id, image=None):
         client = get_docker_client()
+        try:
+            _inject_registry_auth(client)
+        except Exception:
+            pass
         svc = client.services.get(name_or_id)
         if image:
             logger.info(f"Updating service {name_or_id} with image {image}")
@@ -333,7 +652,12 @@ class ServiceClass:
 
     @staticmethod
     def _get_image_digest(image):
-        """Return the registry manifest digest for an image reference."""
+        """Return the registry manifest digest for an image reference.
+
+        If /app/registry.json is mounted, Docker CLI is invoked with
+        DOCKER_CONFIG pointing at a mirrored config.json so private
+        registries can be inspected without a manual docker login.
+        """
         try:
             result = subprocess.run(
                 ["/usr/bin/docker", "manifest", "inspect", "--verbose", image],
@@ -341,6 +665,7 @@ class ServiceClass:
                 text=True,
                 check=True,
                 timeout=30,
+                env=_docker_cli_env(),
             )
             parsed = json.loads(result.stdout)
             if isinstance(parsed, list):
@@ -374,6 +699,11 @@ class ServiceClass:
     def force_pull_update(name_or_id, image=None):
         logger.info(f"Force pulling update for service: {name_or_id}")
         client = get_docker_client()
+        # Ensure registry auth is current (covers mount after startup)
+        try:
+            _inject_registry_auth(client)
+        except Exception:
+            pass
         svc = client.services.get(name_or_id)
         current_image = svc.attrs.get('Spec', {}).get('TaskTemplate', {}).get('ContainerSpec', {}).get('Image', '')
         if image and "@" in image:
@@ -499,6 +829,7 @@ class StackClass:
                 text=True,
                 check=True,
                 timeout=90,
+                env=_docker_cli_env(),
             )
             logger.info(f"Stack {name} deployed successfully.")
             return True

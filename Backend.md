@@ -41,6 +41,7 @@ All endpoints return replicas as:
 - **Health check**: `GET /healthz` verifies connectivity to the Docker daemon and returns `{"status": "ok"}`.
 - **Task timestamp**: `task["Status"]["Timestamp"]` — ISO8601 string, included as-is.
 - **Stack deploy**: synchronous (blocks until complete or errors); basic YAML + name validation.
+- **Private registry auth**: optional mount at `/app/registry.json` (or `$REGISTRY_JSON_PATH`) in Docker `config.json` format (`{"auths":{"my.registry.com":{"auth":"<base64 user:pass>"}}}`) — also accepts `username/password` or `identitytoken` entries. Mounted file is mirrored to `$DOCKER_CONFIG/config.json` for CLI calls (`manifest inspect`, `stack deploy`) and injected into the SDK client so `POST /service/.../pull` and `POST /service/.../rollback` send `X-Registry-Auth`. Invalid base64 entries are skipped with a warning so one bad registry does not break the others. Host:port variants are tolerated (`localhost` auth matches `localhost:5000`).
 
 ---
 
@@ -96,6 +97,7 @@ Response: `{"status": "success"}`
 Response: `{"status": "success"}`
 
 ### POST /service/{name_or_id}/rollback
+If `/app/registry.json` contains auth for the previous image's registry, the rollback `POST /services/{id}/update?rollback=previous` includes `X-Registry-Auth`.
 Response: `{"status": "success"}`
 
 ### POST /service/{name_or_id}/update
@@ -108,7 +110,7 @@ Response: `{"status": "success"}`
 Response: `{"status": "success"}`
 
 ### POST /service/{name_or_id}/pull
-Resolves the current service image tag to its latest remote registry manifest digest, updates the service specification to use this digest (pinning), and triggers a rolling update. The lookup has a 30-second timeout.
+Resolves the current service image tag to its latest remote registry manifest digest, updates the service specification to use this digest (pinning), and triggers a rolling update. The lookup has a 30-second timeout. If `/app/registry.json` is present, the CLI lookup uses `DOCKER_CONFIG` and the subsequent `service update` sends `X-Registry-Auth` for private registries.
 Response: `{"status": "success"}`
 
 ### GET /node

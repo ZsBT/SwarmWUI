@@ -42,9 +42,15 @@ Methods:
 - `update_service`, `scale_service`, `force_pull_update` — use centralized client.
 - `_global_service_node_count` — improved parser (supports node.platform.*, node.id, better ==/!= splitting, tolerant of missing fields).
 
-**Centralized client**: `get_docker_client()` with 3 retries, exponential backoff, ping validation. Replaces global `client`. Startup preflight remains in Dockerfile.
+**Centralized client**: `get_docker_client()` with 3 retries, exponential backoff, ping validation. Replaces global `client`. Startup preflight remains in Dockerfile. Now refreshes private registry auth on each call if `/app/registry.json` was mounted after startup.
 
-**Stack deploy**: Now synchronous (`docker stack deploy` without `--detach`, YAML validation via `safe_load`, temp file always cleaned, proper 4xx/5xx errors). Timeout 90s. Replaces previous threaded fire-and-forget.
+**Stack deploy**: Now synchronous (`docker stack deploy` without `--detach`, YAML validation via `safe_load`, temp file always cleaned, proper 4xx/5xx errors). Timeout 90s. Replaces previous threaded fire-and-forget. Now runs with `env=_docker_cli_env()` so a mounted registry config is used.
+
+**Registry auth** (`/app/registry.json`):
+- Helpers: `_registry_json_path()` (env `REGISTRY_JSON_PATH` override), `_load_registry_raw()`, `_prepare_cli_docker_config()` (mirrors to `/tmp/registry-docker-config/config.json` and sets `DOCKER_CONFIG`), `_docker_cli_env()`, `_inject_registry_auth(client)` (tolerant base64 decode, skips invalid entries, merges into `api._auth_configs` with hostname-port fallback).
+- Patch: `docker.auth.get_config_header` wrapped to match `localhost` ↔ `localhost:5000` (strip port, re-encode with correct `serveraddress`).
+- Used by: `get_client`/`get_docker_client` (inject on creation + refresh), `ServiceClass._get_image_digest` (env), `ServiceClass.force_pull_update`/`update_service` (inject before `svc.update`), `ServiceClass.rollback_service` (adds `X-Registry-Auth` header for PreviousSpec image), `StackClass.deploy_stack` (env).
+- Mount: `docker run -v /host/registry.json:/app/registry.json:ro -v /var/run/docker.sock:/var/run/docker.sock ...` or Swarm config/secret. File format is Docker `config.json` style `{"auths":{"reg":{"auth":"..."} }}`; `username/password` and `identitytoken` also accepted.
 
 ---
 ### Logging & Error Handling
